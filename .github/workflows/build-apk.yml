@@ -68,11 +68,16 @@ jobs:
           keytool -list -v -keystore vegsh-release.jks \
             -storepass vegsh_release_store_2026 -alias vegsh | grep -i 'SHA256:'
 
-      - name: 生成 Gradle Wrapper（项目未自带）
+      - name: 校验 Gradle Wrapper（已随仓库提交，不再依赖 runner 的 gradle）
         run: |
-          gradle wrapper --gradle-version 8.7 --distribution-type bin
+          # 仓库已自带 gradle/wrapper + gradlew，直接授权即可。
+          # 之前用 `gradle wrapper` 现场生成，但 runner 上的 gradle 已升到 9.x，
+          # 它无法解析 Kotlin 1.9.24 插件，会在这一步直接失败。
           chmod +x gradlew
+          test -f gradle/wrapper/gradle-wrapper.jar
+          test -f gradle/wrapper/gradle-wrapper.properties
           cat gradle/wrapper/gradle-wrapper.properties
+          ./gradlew --version
 
       - name: 编译 Release APK
         env:
