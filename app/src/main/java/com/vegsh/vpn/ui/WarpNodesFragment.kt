@@ -9,6 +9,7 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.color.MaterialColors
@@ -29,6 +30,7 @@ import com.vegsh.vpn.data.WarpScanUiState
 import com.vegsh.vpn.databinding.DialogCustomWarpNodeBinding
 import com.vegsh.vpn.databinding.FragmentWarpNodesBinding
 import com.vegsh.vpn.databinding.ItemWarpNodeBinding
+import com.vegsh.vpn.databinding.ItemWarpNodePinnedBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -41,7 +43,7 @@ class WarpNodesFragment : Fragment() {
     private lateinit var store: PrefsStore
     private lateinit var warpRepo: WarpRepository
     private lateinit var adapter: WarpNodeAdapter
-    private lateinit var layoutManager: LinearLayoutManager
+    private lateinit var layoutManager: RecyclerView.LayoutManager
     private var selectedScope: String = "all"
     private var hasRestoredScroll: Boolean = false
 
@@ -131,7 +133,7 @@ class WarpNodesFragment : Fragment() {
         )
 
         layoutManager = LinearLayoutManager(requireContext())
-        // 列表改回单列：一横排一个节点，卡片铺满整行（与原版排版一致）。
+        // 扫描分组是单列（原项目排版），固定分组是双列网格。
         binding.rvWarpNodes.layoutManager = layoutManager
         binding.rvWarpNodes.adapter = adapter
 
@@ -199,10 +201,11 @@ class WarpNodesFragment : Fragment() {
     /** 保存指定分组的滚动位置。 */
     private fun saveTabScroll(tab: Int) {
         if (_binding == null) return
-        val firstPos = layoutManager.findFirstVisibleItemPosition()
+        val lm = layoutManager as? LinearLayoutManager ?: return
+        val firstPos = lm.findFirstVisibleItemPosition()
         if (firstPos != RecyclerView.NO_POSITION) {
             tabScrollPos[tab] = firstPos
-            tabScrollOffset[tab] = layoutManager.findViewByPosition(firstPos)?.top ?: 0
+            tabScrollOffset[tab] = lm.findViewByPosition(firstPos)?.top ?: 0
         }
     }
 
@@ -220,7 +223,7 @@ class WarpNodesFragment : Fragment() {
         val offset = tabScrollOffset[tab]
         binding.rvWarpNodes.post {
             if (_binding != null) {
-                layoutManager.scrollToPositionWithOffset(pos, offset)
+                (layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(pos, offset)
             }
         }
     }
@@ -246,6 +249,27 @@ class WarpNodesFragment : Fragment() {
         }
     }
 
+    /**
+     * 按当前分组切换列表排布：
+     *   扫描分组 —— LinearLayoutManager 单列（与项目原版完全一致）
+     *   固定分组 —— GridLayoutManager 双列（一行两个，单数末项只占左半格）
+     */
+    private fun applyLayoutForTab() {
+        if (_binding == null) return
+        val wantPinned = selectedTab == TAB_PINNED
+        if (isGridLayout == wantPinned) return
+        isGridLayout = wantPinned
+        layoutManager = if (wantPinned) {
+            GridLayoutManager(requireContext(), 2)
+        } else {
+            LinearLayoutManager(requireContext())
+        }
+        binding.rvWarpNodes.layoutManager = layoutManager
+    }
+
+    /** 当前列表处于固定节点的双列网格模式，用于保存/恢复滚动位置。 */
+    private var isGridLayout: Boolean = false
+
     /** 刷新分组标签数量、说明文字、空状态与列表内容。 */
     private fun renderTabContent() {
         if (_binding == null) return
@@ -264,7 +288,7 @@ class WarpNodesFragment : Fragment() {
         if (shown.isEmpty()) {
             binding.tvEmptyHint.visibility = View.VISIBLE
             binding.tvEmptyHint.text = if (selectedTab == TAB_PINNED) {
-                "暂无固定节点\n点上方「+ 自定义节点」手动添加\n或在扫描分组里点节点右侧 ⋮ 固定"
+                "暂无固定节点\n点上方「+ 自定义节点」手动添加\n或在扫描分组里长按节点固定"
             } else {
                 "暂无扫描节点\n点上方「快速刷新扫描」开始扫描"
             }
@@ -272,11 +296,15 @@ class WarpNodesFragment : Fragment() {
             binding.tvEmptyHint.visibility = View.GONE
         }
 
+        // 两个分组用不同的排布：扫描分组单列（原项目排版），固定分组双列网格。
+        applyLayoutForTab()
+
         adapter.submitList(
             shown,
             store.isAutoLowestWarp(),
             store.getManualWarpNode(),
-            globalLowestIp()
+            globalLowestIp(),
+            selectedTab == TAB_PINNED
         )
     }
 
@@ -588,7 +616,7 @@ class WarpNodesFragment : Fragment() {
             tabScrollPos[selectedTab] = pos
             tabScrollOffset[selectedTab] = offset
             if (pos in nodesForCurrentTab().indices) {
-                layoutManager.scrollToPositionWithOffset(pos, offset)
+                (layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(pos, offset)
             }
         }
     }
@@ -607,9 +635,10 @@ class WarpNodesFragment : Fragment() {
 
     private fun persistScrollPosition() {
         if (_binding == null) return
-        val firstPos = layoutManager.findFirstVisibleItemPosition()
+        val lm = layoutManager as? LinearLayoutManager ?: return
+        val firstPos = lm.findFirstVisibleItemPosition()
         if (firstPos != RecyclerView.NO_POSITION) {
-            val firstView = layoutManager.findViewByPosition(firstPos)
+            val firstView = lm.findViewByPosition(firstPos)
             val offset = firstView?.top ?: 0
             tabScrollPos[selectedTab] = firstPos
             tabScrollOffset[selectedTab] = offset
@@ -631,12 +660,20 @@ class WarpNodesFragment : Fragment() {
     private class WarpNodeAdapter(
         private val onClick: (WarpEndpoint) -> Unit,
         private val onMenu: (WarpEndpoint) -> Unit
-    ) : RecyclerView.Adapter<WarpNodeAdapter.VH>() {
+    ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+
+        /** 扫描节点分组：用原项目 item_warp_node.xml（单列，一横排一个）。 */
+        private val VIEW_SCANNED = 0
+        /** 固定节点分组：用 item_warp_node_pinned.xml（双列网格，一行两个）。 */
+        private val VIEW_PINNED = 1
 
         private var items: List<WarpEndpoint> = emptyList()
         private var autoLowest: Boolean = true
         private var manualSelected: WarpEndpoint? = null
         private var lowestIp: String? = null
+        /** true = 当前显示的是固定节点分组，决定用哪种卡片布局。 */
+        private var pinnedTab: Boolean = false
+
 
         fun currentItems(): List<WarpEndpoint> = items.toList()
 
@@ -648,12 +685,14 @@ class WarpNodesFragment : Fragment() {
             list: List<WarpEndpoint>,
             auto: Boolean,
             manual: WarpEndpoint?,
-            globalLowestIp: String?
+            globalLowestIp: String?,
+            pinned: Boolean
         ) {
             // Preserve the exact order passed in (only deduplicate by IP)
             val clean = list.distinctBy { it.ip }
             if (clean == items && autoLowest == auto &&
-                manualSelected == manual && lowestIp == globalLowestIp
+                manualSelected == manual && lowestIp == globalLowestIp &&
+                pinnedTab == pinned
             ) {
                 return
             }
@@ -661,6 +700,8 @@ class WarpNodesFragment : Fragment() {
             autoLowest = auto
             manualSelected = manual
             lowestIp = globalLowestIp
+            // 卡片类型由 pinnedTab 决定，切换分组时需整体重建
+            pinnedTab = pinned
             notifyDataSetChanged()
         }
 
@@ -671,54 +712,51 @@ class WarpNodesFragment : Fragment() {
             notifyDataSetChanged()
         }
 
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
-            val b = ItemWarpNodeBinding.inflate(LayoutInflater.from(parent.context), parent, false)
-            return VH(b)
+        /** 扫描分组用单列布局，固定分组用双列布局，两套 ViewHolder 各自持有自己的 binding。 */
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            val inflater = LayoutInflater.from(parent.context)
+            return if (viewType == VIEW_PINNED) {
+                VHPinned(ItemWarpNodePinnedBinding.inflate(inflater, parent, false))
+            } else {
+                VH(ItemWarpNodeBinding.inflate(inflater, parent, false))
+            }
         }
+
+        override fun getItemViewType(position: Int): Int =
+            if (pinnedTab) VIEW_PINNED else VIEW_SCANNED
 
         /** 一卡一节点，行数就是节点数。 */
         override fun getItemCount(): Int = items.size
 
         /**
-         * 绑定单张节点卡片：与原版排版一致 ——
-         *   主行「地址 + 8.x / 地区 / 最低延迟 徽标」，右侧大号延迟数字，
-         *   下方一行灰色小字只显示 Google 延迟。
-         * 不再显示「WireGuard · 端口 · 固定」副标题，也不显示「自动首选 / 已选中」提示。
+         * 扫描节点卡片：与项目原版完全一致 ——
+         *   主行「地址 + 8.x / IPv6 / 地区 / 最低延迟 徽标」，右侧大号延迟，
+         *   小字行沿用原版逻辑（Google 延迟 + 自动首选 / 已选中 状态）。
          */
-        override fun onBindViewHolder(holder: VH, position: Int) {
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            val item = items[position]
+            if (holder is VHPinned) bindPinned(holder, item) else bindScanned(holder as VH, item)
+        }
+
+        private fun bindScanned(holder: VH, item: WarpEndpoint) {
             val b = holder.binding
             val ctx = holder.itemView.context
-            val item = items[position]
-
-            // 主行：完整地址（IPv6 自动带方括号）
             b.tvEndpoint.text = item.address
-            // 右侧延迟主数字
-            val hasRtt = item.hasRtt
-            b.tvRtt.text = if (hasRtt) "${item.rttMs} ms" else "-- ms"
-            val rttColorAttr = when {
-                !hasRtt -> R.attr.c_text_muted
-                item.rttMs <= 80 -> R.attr.c_accent_primary
-                item.rttMs <= 180 -> R.attr.c_accent_amber
-                else -> R.attr.c_accent_danger
-            }
-            b.tvRtt.setTextColor(MaterialColors.getColor(holder.itemView, rttColorAttr))
+            b.tvRtt.text = "${item.rttMs} ms"
 
             val isLowest = lowestIp != null && item.ip == lowestIp
             b.tvLowestBadge.visibility = if (isLowest) View.VISIBLE else View.GONE
 
-            // 8.x / IPv6 徽标
-            when {
-                item.is8x -> {
-                    b.tv8xBadge.visibility = View.VISIBLE
-                    b.tv8xBadge.text = "8.x"
-                }
-                item.isIPv6 -> {
-                    b.tv8xBadge.visibility = View.VISIBLE
-                    b.tv8xBadge.text = "IPv6"
-                }
-                else -> b.tv8xBadge.visibility = View.GONE
+            if (item.is8x) {
+                b.tv8xBadge.visibility = View.VISIBLE
+                b.tv8xBadge.text = "8.x"
+            } else if (item.isIPv6) {
+                b.tv8xBadge.visibility = View.VISIBLE
+                b.tv8xBadge.text = "IPv6"
+            } else {
+                b.tv8xBadge.visibility = View.GONE
             }
-            // 地区徽标
+
             val regionText = item.regionDisplay
             if (regionText.isNotBlank()) {
                 b.tvRegionBadge.visibility = View.VISIBLE
@@ -727,7 +765,59 @@ class WarpNodesFragment : Fragment() {
                 b.tvRegionBadge.visibility = View.GONE
             }
 
-            // 小字：只显示 Google 延迟，没有测过就整行隐藏
+            val rttColorAttr = when {
+                item.rttMs <= 80 -> R.attr.c_accent_primary
+                item.rttMs <= 180 -> R.attr.c_accent_amber
+                else -> R.attr.c_accent_danger
+            }
+            b.tvRtt.setTextColor(MaterialColors.getColor(holder.itemView, rttColorAttr))
+
+            val isSelected = if (autoLowest) {
+                isLowest
+            } else {
+                manualSelected?.ip == item.ip && manualSelected?.port == item.port
+            }
+            applyCardSelection(b.cardWarpNode, holder.itemView, isSelected)
+
+            // 原版小字：Google 延迟 + 选中状态说明
+            val parts = buildList {
+                if (item.googleRttMs > 0) add("Google ${item.googleRttMs} ms")
+                when {
+                    isSelected && autoLowest -> add("自动首选")
+                    isSelected -> add("已选中")
+                }
+            }
+            if (parts.isEmpty()) {
+                b.tvNodeSubtitle.visibility = View.GONE
+            } else {
+                b.tvNodeSubtitle.visibility = View.VISIBLE
+                b.tvNodeSubtitle.text = parts.joinToString(" · ")
+            }
+
+            b.cellRoot.setOnClickListener { onClick(item) }
+            b.cellRoot.setOnLongClickListener {
+                onMenu(item)
+                true
+            }
+        }
+
+        /** 固定节点卡片：双列网格里的一格，只显示名称 + 延迟，小字只显示 Google 延迟。 */
+        private fun bindPinned(holder: VHPinned, item: WarpEndpoint) {
+            val b = holder.binding
+            // 名称：有备注名就显示备注名，否则显示地址
+            b.tvEndpointPinned.text = if (item.noteText.isNotBlank()) item.noteText else item.address
+            b.tvRttPinned.text = "${item.rttMs} ms"
+
+            val rttColorAttr = when {
+                item.rttMs <= 80 -> R.attr.c_accent_primary
+                item.rttMs <= 180 -> R.attr.c_accent_amber
+                else -> R.attr.c_accent_danger
+            }
+            b.tvRttPinned.setTextColor(MaterialColors.getColor(holder.itemView, rttColorAttr))
+
+            b.tv8xBadgePinned.visibility = if (item.is8x) View.VISIBLE else View.GONE
+            b.tv8xBadgePinned.text = "8.x"
+
             if (item.googleRttMs > 0) {
                 b.tvGoogleRtt.visibility = View.VISIBLE
                 b.tvGoogleRtt.text = "Google ${item.googleRttMs} ms"
@@ -735,30 +825,39 @@ class WarpNodesFragment : Fragment() {
                 b.tvGoogleRtt.visibility = View.GONE
             }
 
+            val isLowest = lowestIp != null && item.ip == lowestIp
             val isSelected = if (autoLowest) {
                 isLowest
             } else {
                 manualSelected?.ip == item.ip && manualSelected?.port == item.port
             }
+            applyCardSelection(b.cardWarpNodePinned, holder.itemView, isSelected)
 
-            // 整卡边框高亮：选中时描边换成强调色并加粗到 2dp，未选中保持 1dp 细边。
-            // strokeWidth 的单位是 px 且类型为 Int，必须自己把 dp 换算成 px 再取整。
-            val density = ctx.resources.displayMetrics.density
-            b.cardWarpNode.strokeColor =
-                MaterialColors.getColor(
-                    holder.itemView,
-                    if (isSelected) R.attr.c_accent_primary else R.attr.c_stroke_subtle
-                )
-            b.cardWarpNode.strokeWidth = ((if (isSelected) 2f else 1f) * density).toInt().coerceAtLeast(1)
-
-            b.cellRoot.setOnClickListener { onClick(item) }
-            // 原版没有卡片上的 ⋮ 按钮，改用长按呼出固定/取消固定菜单
-            b.cellRoot.setOnLongClickListener {
+            b.cellRootPinned.setOnClickListener { onClick(item) }
+            b.cellRootPinned.setOnLongClickListener {
                 onMenu(item)
                 true
             }
         }
 
+        /**
+         * 整卡边框高亮：选中时描边换成强调色并加粗到 2dp，未选中保持 1dp 细边。
+         * strokeWidth 的单位是 px 且类型为 Int，必须自己把 dp 换算成 px 再取整。
+         */
+        private fun applyCardSelection(
+            card: com.google.android.material.card.MaterialCardView,
+            anchor: View,
+            isSelected: Boolean
+        ) {
+            val density = anchor.resources.displayMetrics.density
+            card.strokeColor = MaterialColors.getColor(
+                anchor,
+                if (isSelected) R.attr.c_accent_primary else R.attr.c_stroke_subtle
+            )
+            card.strokeWidth = ((if (isSelected) 2f else 1f) * density).toInt().coerceAtLeast(1)
+        }
+
         class VH(val binding: ItemWarpNodeBinding) : RecyclerView.ViewHolder(binding.root)
+        class VHPinned(val binding: ItemWarpNodePinnedBinding) : RecyclerView.ViewHolder(binding.root)
     }
 }

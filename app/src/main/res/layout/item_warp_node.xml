@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  节点卡片：一横排一个节点，宽度铺满整行（与原版排版一致）。
-  左侧竖排两行：第一行「地址 + 徽标」，第二行小字「Google 延迟」；
-  右侧是延迟主数字。
-  与原版的差异：原版第二行小字会附带「自动首选 / 已选中」字样，这里不再显示。
+  扫描节点卡片 —— 与原项目 item_warp_node.xml 完全一致：
+  单列一横排一个节点，主行「地址 + 8.x / 地区 / 最低延迟 徽标」，
+  下方小字行，右侧延迟数字。只把写死的 @color 换成主题 attr，方便双主题换肤。
 -->
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -33,7 +32,7 @@
             android:orientation="vertical">
 
             <LinearLayout
-                android:layout_width="match_parent"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
@@ -92,14 +91,13 @@
             </LinearLayout>
 
             <TextView
-                android:id="@+id/tvGoogleRtt"
+                android:id="@+id/tvNodeSubtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="3dp"
-                android:text="Google 0 ms"
+                android:text="WireGuard UDP · 单 IP 唯一可用端口"
                 android:textColor="?attr/c_text_muted"
-                android:textSize="11sp"
-                android:visibility="gone" />
+                android:textSize="11sp" />
         </LinearLayout>
 
         <TextView
