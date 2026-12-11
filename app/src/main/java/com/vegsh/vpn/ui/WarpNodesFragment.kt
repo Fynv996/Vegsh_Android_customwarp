@@ -44,6 +44,21 @@ class WarpNodesFragment : Fragment() {
     private var selectedScope: String = "all"
     private var hasRestoredScroll: Boolean = false
 
+    /** 当前分组标签页：0 = 固定节点，1 = 扫描节点。 */
+    private var selectedTab: Int = TAB_PINNED
+
+    /** 全量节点（固定 + 扫描），tab 切换只做视图过滤，不改数据源。 */
+    private var allNodes: List<WarpEndpoint> = emptyList()
+
+    /** 每个分组各自记住滚动位置，互不干扰。 */
+    private val tabScrollPos = IntArray(2)
+    private val tabScrollOffset = IntArray(2)
+
+    companion object {
+        private const val TAB_PINNED = 0
+        private const val TAB_SCANNED = 1
+    }
+
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
@@ -145,16 +160,113 @@ class WarpNodesFragment : Fragment() {
             WarpScanCoordinator.startScan(store, warpRepo, fullScan = true, scope = selectedScope)
         }
         binding.btnStopScan.setOnClickListener {
-            WarpScanCoordinator.stopScan(store, warpRepo, adapter.currentItems())
+            WarpScanCoordinator.stopScan(store, warpRepo, allNodes)
         }
-
         binding.btnAddCustomNode.setOnClickListener { showCustomNodeDialog(null) }
         binding.btnQuickAddFromList.setOnClickListener { pinBestCurrentNode() }
+
+        // 分组标签条：固定节点 / 扫描节点 分开放，仿 FlClash 的分组切换
+        binding.chipGroupTabs.check(
+            if (selectedTab == TAB_PINNED) R.id.chipTabPinned else R.id.chipTabScanned
+        )
+        binding.chipGroupTabs.setOnCheckedStateChangeListener { _, checkedIds ->
+            val newTab = if (checkedIds.contains(R.id.chipTabScanned)) TAB_SCANNED else TAB_PINNED
+            applyTabSwitch(newTab)
+        }
     }
+
+    /** 保存指定分组的滚动位置。 */
+    private fun saveTabScroll(tab: Int) {
+        if (_binding == null) return
+        val firstPos = layoutManager.findFirstVisibleItemPosition()
+        if (firstPos != RecyclerView.NO_POSITION) {
+            tabScrollPos[tab] = firstPos
+            tabScrollOffset[tab] = layoutManager.findViewByPosition(firstPos)?.top ?: 0
+        }
+    }
+
+    /**
+     * 统一的切换入口：保存旧分组滚动位置 → 切到新分组 → 重渲染 → 恢复新分组滚动位置。
+     * 已在该分组时直接返回，避免重复刷新。
+     */
+    private fun applyTabSwitch(tab: Int) {
+        if (_binding == null || selectedTab == tab) return
+        saveTabScroll(selectedTab)
+        selectedTab = tab
+        renderTabContent()
+        // submitList 会触发 notifyDataSetChanged，必须等布局完成再恢复滚动位置，否则会被回弹到顶部
+        val pos = tabScrollPos[tab]
+        val offset = tabScrollOffset[tab]
+        binding.rvWarpNodes.post {
+            if (_binding != null) {
+                layoutManager.scrollToPositionWithOffset(pos, offset)
+            }
+        }
+    }
+
+    /** 程序内切换分组，并同步 chip 选中态。 */
+    private fun switchTab(tab: Int) {
+        if (_binding == null || selectedTab == tab) return
+        val chipId = if (tab == TAB_PINNED) R.id.chipTabPinned else R.id.chipTabScanned
+        if (binding.chipGroupTabs.checkedChipId != chipId) {
+            // check() 会回调 listener 触发 applyTabSwitch，无需在此重复处理
+            binding.chipGroupTabs.check(chipId)
+        } else {
+            applyTabSwitch(tab)
+        }
+    }
+
+    /** 当前分组应显示的节点：固定分组只显示 custom，扫描分组只显示非 custom。 */
+    private fun nodesForCurrentTab(): List<WarpEndpoint> {
+        return if (selectedTab == TAB_PINNED) {
+            allNodes.filter { it.custom }
+        } else {
+            allNodes.filter { !it.custom }
+        }
+    }
+
+    /** 刷新分组标签数量、说明文字、空状态与列表内容。 */
+    private fun renderTabContent() {
+        if (_binding == null) return
+        val pinnedCount = allNodes.count { it.custom }
+        val scannedCount = allNodes.size - pinnedCount
+        binding.chipTabPinned.text = "固定节点 ($pinnedCount)"
+        binding.chipTabScanned.text = "扫描节点 ($scannedCount)"
+
+        val shown = nodesForCurrentTab()
+        binding.tvGroupCaption.text = if (selectedTab == TAB_PINNED) {
+            if (pinnedCount == 0) "还没有固定节点" else "固定 $pinnedCount 个 · 扫描刷新不会覆盖"
+        } else {
+            if (scannedCount == 0) "还没有扫描结果" else "扫描所得 $scannedCount 个 · 可固定到上一分组"
+        }
+
+        if (shown.isEmpty()) {
+            binding.tvEmptyHint.visibility = View.VISIBLE
+            binding.tvEmptyHint.text = if (selectedTab == TAB_PINNED) {
+                "暂无固定节点\n点上方「+ 自定义节点」手动添加\n或在扫描分组里点节点右侧 ⋮ 固定"
+            } else {
+                "暂无扫描节点\n点上方「快速刷新扫描」开始扫描"
+            }
+        } else {
+            binding.tvEmptyHint.visibility = View.GONE
+        }
+
+        adapter.submitList(
+            shown,
+            store.isAutoLowestWarp(),
+            store.getManualWarpNode(),
+            globalLowestIp()
+        )
+    }
+
+    /** 全量节点里延迟最优的 IP（仅统计已测出有效延迟的节点）。 */
+    private fun globalLowestIp(): String? =
+        allNodes.filter { it.hasRtt }.minByOrNull { it.rttMs }?.ip
 
     /** 一键把当前列表里延迟最优（未固定）的节点固定下来。 */
     private fun pinBestCurrentNode() {
-        val candidates = adapter.currentItems().filter { !it.custom }
+        // 从全量数据里挑，而不是只看当前分组，避免停在「固定节点」页时误判为空
+        val candidates = allNodes.filter { !it.custom }
         val best = candidates.minByOrNull { if (it.rttMs > 0) it.rttMs else Long.MAX_VALUE }
         if (best == null) {
             Toast.makeText(requireContext(), "当前列表暂无可固定的扫描节点，先扫描一次或手动添加", Toast.LENGTH_SHORT).show()
@@ -174,6 +286,8 @@ class WarpNodesFragment : Fragment() {
             return
         }
         WarpScanCoordinator.refreshPinned(store)
+        // 固定成功后自动跳到「固定节点」分组，让用户立刻看到结果
+        switchTab(TAB_PINNED)
         Toast.makeText(requireContext(), "已固定 ${node.address}，以后扫描不会再丢失", Toast.LENGTH_SHORT).show()
     }
 
@@ -185,7 +299,9 @@ class WarpNodesFragment : Fragment() {
             store.setManualWarpNode(scanned)
         }
         WarpScanCoordinator.refreshPinned(store)
-        Toast.makeText(requireContext(), "已取消固定 ${node.ip}", Toast.LENGTH_SHORT).show()
+        // 取消固定后该节点回到「扫描节点」分组，自动跳过去让用户看到结果
+        switchTab(TAB_SCANNED)
+        Toast.makeText(requireContext(), "已取消固定 ${node.ip}，可在扫描分组重新固定", Toast.LENGTH_SHORT).show()
     }
 
     /** 节点右侧「⋮」菜单：固定 / 取消固定 / 编辑 / 测延迟 / 删除 */
@@ -406,14 +522,17 @@ class WarpNodesFragment : Fragment() {
         binding.tvScanSummary.visibility = if (uiState.summaryText.isBlank()) View.GONE else View.VISIBLE
         binding.tvScanSummary.text = uiState.summaryText
 
-        val nodes = uiState.nodes
-        adapter.submitList(nodes, store.isAutoLowestWarp(), store.getManualWarpNode())
+        // 数据源保持全量，两个分组各自过滤，互不覆盖
+        allNodes = uiState.nodes.distinctBy { it.ip }
+        renderTabContent()
 
-        if (!hasRestoredScroll && nodes.isNotEmpty()) {
+        if (!hasRestoredScroll && allNodes.isNotEmpty()) {
             hasRestoredScroll = true
             val pos = WarpScanCoordinator.lastScrollPosition
             val offset = WarpScanCoordinator.lastScrollOffset
-            if (pos in nodes.indices) {
+            tabScrollPos[selectedTab] = pos
+            tabScrollOffset[selectedTab] = offset
+            if (pos in nodesForCurrentTab().indices) {
                 layoutManager.scrollToPositionWithOffset(pos, offset)
             }
         }
@@ -437,6 +556,8 @@ class WarpNodesFragment : Fragment() {
         if (firstPos != RecyclerView.NO_POSITION) {
             val firstView = layoutManager.findViewByPosition(firstPos)
             val offset = firstView?.top ?: 0
+            tabScrollPos[selectedTab] = firstPos
+            tabScrollOffset[selectedTab] = offset
             WarpScanCoordinator.saveScrollPosition(firstPos, offset)
         }
     }
@@ -464,16 +585,27 @@ class WarpNodesFragment : Fragment() {
 
         fun currentItems(): List<WarpEndpoint> = items.toList()
 
-        fun submitList(list: List<WarpEndpoint>, auto: Boolean, manual: WarpEndpoint?) {
+        /**
+         * @param lowestIp 全量节点里延迟最优的 IP，由调用方按全量数据算好传入。
+         *                 否则切到「固定节点」分组时会误把固定节点里最低的那个标成「自动首选」。
+         */
+        fun submitList(
+            list: List<WarpEndpoint>,
+            auto: Boolean,
+            manual: WarpEndpoint?,
+            globalLowestIp: String?
+        ) {
             // Preserve the exact order passed in (only deduplicate by IP)
             val clean = list.distinctBy { it.ip }
-            if (clean == items && autoLowest == auto && manualSelected == manual) {
+            if (clean == items && autoLowest == auto &&
+                manualSelected == manual && lowestIp == globalLowestIp
+            ) {
                 return
             }
             items = clean
             autoLowest = auto
             manualSelected = manual
-            lowestIp = items.filter { it.hasRtt }.minByOrNull { it.rttMs }?.ip
+            lowestIp = globalLowestIp
             notifyDataSetChanged()
         }
 
