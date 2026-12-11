@@ -9,7 +9,7 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -41,7 +41,7 @@ class WarpNodesFragment : Fragment() {
     private lateinit var store: PrefsStore
     private lateinit var warpRepo: WarpRepository
     private lateinit var adapter: WarpNodeAdapter
-    private lateinit var layoutManager: GridLayoutManager
+    private lateinit var layoutManager: LinearLayoutManager
     private var selectedScope: String = "all"
     private var hasRestoredScroll: Boolean = false
 
@@ -117,6 +117,7 @@ class WarpNodesFragment : Fragment() {
                     prevManual?.address == node.address &&
                     runtime.activeWarpEndpoint.contains(node.address)
 
+                // 不再弹「已手动选择 WARP 节点」提示，选中效果由卡片边框体现。
                 if (isActive && usesWarp && !isSameConnectedNode) {
                     Toast.makeText(
                         requireContext(),
@@ -124,21 +125,13 @@ class WarpNodesFragment : Fragment() {
                         Toast.LENGTH_SHORT
                     ).show()
                     (activity as? MainActivity)?.connectVpnNow()
-                } else {
-                    val rttPart = if (node.rttMs > 0) " (${node.rttMs}ms)" else ""
-                    Toast.makeText(
-                        requireContext(),
-                        "已手动选择 WARP 节点: ${node.address}$regionPart$rttPart",
-                        Toast.LENGTH_SHORT
-                    ).show()
                 }
             },
             onMenu = { node -> showNodeMenu(node) }
         )
 
-        layoutManager = GridLayoutManager(requireContext(), 2)
-        // 每个节点固定占半格宽：一行两个，节点数为单数时最后一行只显示左半格，
-        // 右边留空是正常排版，不再把末项拉宽跨满整行。
+        layoutManager = LinearLayoutManager(requireContext())
+        // 列表改回单列：一横排一个节点，卡片铺满整行（与原版排版一致）。
         binding.rvWarpNodes.layoutManager = layoutManager
         binding.rvWarpNodes.adapter = adapter
 
@@ -687,30 +680,19 @@ class WarpNodesFragment : Fragment() {
         override fun getItemCount(): Int = items.size
 
         /**
-         * 绑定单张节点卡片：三行「名称 / 协议·端口 / 延迟」，与 FlClash 参考图一致。
-         *
-         * 选中态用「整卡描边高亮」：strokeColor 换成强调色、描边加粗，
-         * 这样一眼就能看出是哪一张卡被选中，而不是只靠左侧一条细竖条。
+         * 绑定单张节点卡片：与原版排版一致 ——
+         *   主行「地址 + 8.x / 地区 / 最低延迟 徽标」，右侧大号延迟数字，
+         *   下方一行灰色小字只显示 Google 延迟。
+         * 不再显示「WireGuard · 端口 · 固定」副标题，也不显示「自动首选 / 已选中」提示。
          */
         override fun onBindViewHolder(holder: VH, position: Int) {
             val b = holder.binding
             val ctx = holder.itemView.context
             val item = items[position]
 
-            // 主标题：备注名 > 地区 > IP。WARP 节点最常见的标识就是 IP，
-            // 有地区/备注信息时优先显示更易读的名字（与参考图「节点名」的层次一致）。
-            b.tvNodeName.text = when {
-                item.custom && item.noteText.isNotBlank() -> item.noteText
-                item.regionDisplay.isNotBlank() -> item.regionDisplay
-                else -> item.ip
-            }
-            // 副标题：协议 + 端口，对应参考图里的「Vless」位置
-            b.tvProtocol.text = buildString {
-                append("WireGuard · ")
-                append(item.port)
-                if (item.custom) append(" · 固定")
-            }
-            // 第三行：延迟，对应参考图的「155 ms」
+            // 主行：完整地址（IPv6 自动带方括号）
+            b.tvEndpoint.text = item.address
+            // 右侧延迟主数字
             val hasRtt = item.hasRtt
             b.tvRtt.text = if (hasRtt) "${item.rttMs} ms" else "-- ms"
             val rttColorAttr = when {
@@ -722,6 +704,37 @@ class WarpNodesFragment : Fragment() {
             b.tvRtt.setTextColor(MaterialColors.getColor(holder.itemView, rttColorAttr))
 
             val isLowest = lowestIp != null && item.ip == lowestIp
+            b.tvLowestBadge.visibility = if (isLowest) View.VISIBLE else View.GONE
+
+            // 8.x / IPv6 徽标
+            when {
+                item.is8x -> {
+                    b.tv8xBadge.visibility = View.VISIBLE
+                    b.tv8xBadge.text = "8.x"
+                }
+                item.isIPv6 -> {
+                    b.tv8xBadge.visibility = View.VISIBLE
+                    b.tv8xBadge.text = "IPv6"
+                }
+                else -> b.tv8xBadge.visibility = View.GONE
+            }
+            // 地区徽标
+            val regionText = item.regionDisplay
+            if (regionText.isNotBlank()) {
+                b.tvRegionBadge.visibility = View.VISIBLE
+                b.tvRegionBadge.text = regionText
+            } else {
+                b.tvRegionBadge.visibility = View.GONE
+            }
+
+            // 小字：只显示 Google 延迟，没有测过就整行隐藏
+            if (item.googleRttMs > 0) {
+                b.tvGoogleRtt.visibility = View.VISIBLE
+                b.tvGoogleRtt.text = "Google ${item.googleRttMs} ms"
+            } else {
+                b.tvGoogleRtt.visibility = View.GONE
+            }
+
             val isSelected = if (autoLowest) {
                 isLowest
             } else {
@@ -738,9 +751,12 @@ class WarpNodesFragment : Fragment() {
                 )
             b.cardWarpNode.strokeWidth = ((if (isSelected) 2f else 1f) * density).toInt().coerceAtLeast(1)
 
-            b.btnNodeMenu.visibility = View.VISIBLE
-            b.btnNodeMenu.setOnClickListener { onMenu(item) }
             b.cellRoot.setOnClickListener { onClick(item) }
+            // 原版没有卡片上的 ⋮ 按钮，改用长按呼出固定/取消固定菜单
+            b.cellRoot.setOnLongClickListener {
+                onMenu(item)
+                true
+            }
         }
 
         class VH(val binding: ItemWarpNodeBinding) : RecyclerView.ViewHolder(binding.root)
