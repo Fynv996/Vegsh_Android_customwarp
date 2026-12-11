@@ -303,11 +303,24 @@ class PrefsStore(context: Context) {
     fun setCheckedPackages(packages: Set<String>) {
         prefs.edit().putStringSet(KEY_CHECKED_PACKAGES, packages.toSet()).apply()
     }
-
     fun isLanProxyEnabled(): Boolean = prefs.getBoolean(KEY_LAN_PROXY_ENABLED, false)
 
     fun setLanProxyEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_LAN_PROXY_ENABLED, enabled).apply()
+    }
+
+    /** 当前主题：见 AppTheme，默认原版绿色。 */
+    fun getTheme(): AppTheme {
+        val name = prefs.getString(KEY_THEME, AppTheme.GREEN.name)
+        return try {
+            AppTheme.valueOf(name ?: AppTheme.GREEN.name)
+        } catch (_: Throwable) {
+            AppTheme.GREEN
+        }
+    }
+
+    fun setTheme(theme: AppTheme) {
+        prefs.edit().putString(KEY_THEME, theme.name).apply()
     }
 
     fun getLanProxyPort(): Int {
@@ -343,5 +356,6 @@ class PrefsStore(context: Context) {
         private const val KEY_CHECKED_PACKAGES = "checked_packages"
         private const val KEY_LAN_PROXY_ENABLED = "lan_proxy_enabled"
         private const val KEY_LAN_PROXY_PORT = "lan_proxy_port"
+        private const val KEY_THEME = "app_theme"
     }
 }

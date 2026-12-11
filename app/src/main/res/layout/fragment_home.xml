@@ -15,9 +15,9 @@
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            app:cardBackgroundColor="@color/bg_surface"
+            app:cardBackgroundColor="?attr/c_bg_surface"
             app:cardCornerRadius="20dp"
-            app:strokeColor="@color/stroke_subtle"
+            app:strokeColor="?attr/c_stroke_subtle"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -35,7 +35,7 @@
                     android:paddingHorizontal="14dp"
                     android:paddingVertical="5dp"
                     android:text="默认协议 · WireGuard"
-                    android:textColor="@color/accent_primary"
+                    android:textColor="?attr/c_accent_primary"
                     android:textSize="12sp"
                     android:textStyle="bold" />
 
@@ -60,7 +60,7 @@
                             android:layout_width="40dp"
                             android:layout_height="40dp"
                             android:src="@drawable/ic_nav_home"
-                            app:tint="@color/accent_primary" />
+                            app:tint="?attr/c_accent_primary" />
 
                         <TextView
                             android:id="@+id/tvConnectLabel"
@@ -68,7 +68,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
                             android:text="点击连接"
-                            android:textColor="@color/text_primary"
+                            android:textColor="?attr/c_text_primary"
                             android:textSize="15sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -81,7 +81,7 @@
                     android:layout_marginTop="14dp"
                     android:gravity="center"
                     android:text="未连接 · 自动选择最低延迟 WARP 节点"
-                    android:textColor="@color/text_secondary"
+                    android:textColor="?attr/c_text_secondary"
                     android:textSize="13sp" />
 
                 <TextView
@@ -89,9 +89,9 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:background="@color/badge_rose_bg"
+                    android:background="?attr/c_badge_rose_bg"
                     android:padding="10dp"
-                    android:textColor="@color/accent_danger"
+                    android:textColor="?attr/c_accent_danger"
                     android:textSize="12sp"
                     android:visibility="gone" />
 
@@ -114,7 +114,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="下载"
-                            android:textColor="@color/text_muted"
+                            android:textColor="?attr/c_text_muted"
                             android:textSize="11sp" />
 
                         <TextView
@@ -123,7 +123,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
                             android:text="0 B"
-                            android:textColor="@color/accent_primary"
+                            android:textColor="?attr/c_accent_primary"
                             android:textSize="14sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -139,7 +139,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="上传"
-                            android:textColor="@color/text_muted"
+                            android:textColor="?attr/c_text_muted"
                             android:textSize="11sp" />
 
                         <TextView
@@ -148,7 +148,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
                             android:text="0 B"
-                            android:textColor="@color/accent_secondary"
+                            android:textColor="?attr/c_accent_secondary"
                             android:textSize="14sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -164,7 +164,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="隧道 IP"
-                            android:textColor="@color/text_muted"
+                            android:textColor="?attr/c_text_muted"
                             android:textSize="11sp" />
 
                         <TextView
@@ -173,7 +173,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
                             android:text="--"
-                            android:textColor="@color/text_primary"
+                            android:textColor="?attr/c_text_primary"
                             android:textSize="13sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -186,9 +186,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            app:cardBackgroundColor="@color/bg_surface"
+            app:cardBackgroundColor="?attr/c_bg_surface"
             app:cardCornerRadius="16dp"
-            app:strokeColor="@color/stroke_subtle"
+            app:strokeColor="?attr/c_stroke_subtle"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -208,7 +208,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:text="传输协议"
-                        android:textColor="@color/text_primary"
+                        android:textColor="?attr/c_text_primary"
                         android:textSize="15sp"
                         android:textStyle="bold" />
 
@@ -261,13 +261,13 @@
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
                     android:layout_marginVertical="12dp"
-                    android:background="@color/stroke_subtle" />
+                    android:background="?attr/c_stroke_subtle" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="代理模式与链式路由"
-                    android:textColor="@color/text_primary"
+                    android:textColor="?attr/c_text_primary"
                     android:textSize="15sp"
                     android:textStyle="bold" />
 
@@ -282,7 +282,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="WARP 直连（默认 · WireGuard 协议）"
-                        android:textColor="@color/text_primary"
+                        android:textColor="?attr/c_text_primary"
                         android:textSize="13sp" />
 
                     <com.google.android.material.radiobutton.MaterialRadioButton
@@ -290,7 +290,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="链式代理（WARP WireGuard → VPNGate OpenVPN）"
-                        android:textColor="@color/text_primary"
+                        android:textColor="?attr/c_text_primary"
                         android:textSize="13sp" />
 
                     <com.google.android.material.radiobutton.MaterialRadioButton
@@ -298,7 +298,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="链式代理（WARP WireGuard → Proton VPN 游客免费）"
-                        android:textColor="@color/text_primary"
+                        android:textColor="?attr/c_text_primary"
                         android:textSize="13sp" />
 
                     <com.google.android.material.radiobutton.MaterialRadioButton
@@ -306,7 +306,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="仅 VPNGate 节点（OpenVPN）"
-                        android:textColor="@color/text_primary"
+                        android:textColor="?attr/c_text_primary"
                         android:textSize="13sp" />
                 </RadioGroup>
 
@@ -315,10 +315,10 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:background="@color/bg_surface_elevated"
+                    android:background="?attr/c_bg_surface_elevated"
                     android:padding="10dp"
                     android:text="路由链路：本机 → WARP 最低延迟节点 (WireGuard)"
-                    android:textColor="@color/accent_secondary"
+                    android:textColor="?attr/c_accent_secondary"
                     android:textSize="12sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
@@ -328,9 +328,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            app:cardBackgroundColor="@color/bg_surface"
+            app:cardBackgroundColor="?attr/c_bg_surface"
             app:cardCornerRadius="16dp"
-            app:strokeColor="@color/stroke_subtle"
+            app:strokeColor="?attr/c_stroke_subtle"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -351,7 +351,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:text="Cloudflare WARP 官方账号"
-                        android:textColor="@color/text_primary"
+                        android:textColor="?attr/c_text_primary"
                         android:textSize="15sp"
                         android:textStyle="bold" />
 
@@ -372,7 +372,7 @@
                     android:fontFamily="monospace"
                     android:lineSpacingExtra="3dp"
                     android:text="尚未注册 WARP 账号，点击上方按钮或直接点击连接自动注册。"
-                    android:textColor="@color/text_secondary"
+                    android:textColor="?attr/c_text_secondary"
                     android:textSize="12sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
@@ -382,9 +382,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            app:cardBackgroundColor="@color/bg_surface"
+            app:cardBackgroundColor="?attr/c_bg_surface"
             app:cardCornerRadius="16dp"
-            app:strokeColor="@color/stroke_subtle"
+            app:strokeColor="?attr/c_stroke_subtle"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -404,7 +404,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:text="Proton VPN 游客账号"
-                        android:textColor="@color/text_primary"
+                        android:textColor="?attr/c_text_primary"
                         android:textSize="15sp"
                         android:textStyle="bold" />
 
@@ -432,7 +432,7 @@
                         android:paddingHorizontal="12dp"
                         android:text="去连接"
                         android:textSize="12sp"
-                        app:backgroundTint="@color/accent_primary" />
+                        app:backgroundTint="?attr/c_accent_primary" />
                 </LinearLayout>
 
                 <TextView
@@ -443,7 +443,7 @@
                     android:fontFamily="monospace"
                     android:lineSpacingExtra="3dp"
                     android:text="尚未注册 Proton VPN 游客账号，点击上方按钮本地注册，或点击「去连接」前往出口连接页刷新节点。"
-                    android:textColor="@color/text_secondary"
+                    android:textColor="?attr/c_text_secondary"
                     android:textSize="12sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
@@ -454,9 +454,9 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
             android:layout_marginBottom="16dp"
-            app:cardBackgroundColor="@color/bg_surface"
+            app:cardBackgroundColor="?attr/c_bg_surface"
             app:cardCornerRadius="16dp"
-            app:strokeColor="@color/stroke_subtle"
+            app:strokeColor="?attr/c_stroke_subtle"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -481,7 +481,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="项目主页与版本更新"
-                            android:textColor="@color/text_primary"
+                            android:textColor="?attr/c_text_primary"
                             android:textSize="15sp"
                             android:textStyle="bold" />
 
@@ -494,7 +494,7 @@
                             android:focusable="true"
                             android:foreground="?attr/selectableItemBackground"
                             android:text="https://github.com/xiaohang666999/Vegsh_Android"
-                            android:textColor="@color/accent_secondary"
+                            android:textColor="?attr/c_accent_secondary"
                             android:textSize="11.5sp" />
                     </LinearLayout>
 
@@ -518,7 +518,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
                     android:text="当前版本：v1.2.2"
-                    android:textColor="@color/text_muted"
+                    android:textColor="?attr/c_text_muted"
                     android:textSize="11.5sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>

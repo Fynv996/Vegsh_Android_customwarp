@@ -11,6 +11,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import com.vegsh.vpn.R
+import com.vegsh.vpn.data.AppTheme
 import com.vegsh.vpn.data.PrefsStore
 import com.vegsh.vpn.data.UpdateChecker
 import com.vegsh.vpn.databinding.ActivityMainBinding
@@ -39,6 +40,8 @@ class MainActivity : AppCompatActivity() {
     var pendingAutoRefreshProton: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // 必须在 super.onCreate() 之前 setTheme，否则重建时会被 Manifest 里的默认主题覆盖回去。
+        applySavedTheme()
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -162,5 +165,22 @@ class MainActivity : AppCompatActivity() {
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
+    }
+
+    /** 按已保存的偏好应用主题，必须在 super.onCreate() 之前调用。 */
+    private fun applySavedTheme() {
+        val theme = PrefsStore(this).getTheme()
+        setTheme(theme.styleRes)
+    }
+
+    /**
+     * 切换主题：存下选择后重建 Activity。
+     * 因为颜色全部写在 ?attr 上，重建一次就能让所有页面同时换肤。
+     */
+    fun applyTheme(theme: AppTheme) {
+        val store = PrefsStore(this)
+        if (store.getTheme() == theme) return
+        store.setTheme(theme)
+        recreate()
     }
 }

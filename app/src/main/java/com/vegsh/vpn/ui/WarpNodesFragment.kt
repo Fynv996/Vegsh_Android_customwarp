@@ -5,13 +5,13 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
-import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.vegsh.vpn.R
 import com.vegsh.vpn.core.NativeVpnCore
@@ -41,7 +41,7 @@ class WarpNodesFragment : Fragment() {
     private lateinit var store: PrefsStore
     private lateinit var warpRepo: WarpRepository
     private lateinit var adapter: WarpNodeAdapter
-    private lateinit var layoutManager: LinearLayoutManager
+    private lateinit var layoutManager: GridLayoutManager
     private var selectedScope: String = "all"
     private var hasRestoredScroll: Boolean = false
 
@@ -136,7 +136,15 @@ class WarpNodesFragment : Fragment() {
             onMenu = { node -> showNodeMenu(node) }
         )
 
-        layoutManager = LinearLayoutManager(requireContext())
+        layoutManager = GridLayoutManager(requireContext(), 2)
+        // 节点数为单数时，最后一个节点跨两列占满整行，
+        // 否则最后一行右边会留一个空洞（原来两格塞同一张卡时就是这个毛病）。
+        layoutManager.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+            override fun getSpanSize(position: Int): Int {
+                val total = adapter.itemCount
+                return if (total % 2 == 1 && position == total - 1) 2 else 1
+            }
+        }
         binding.rvWarpNodes.layoutManager = layoutManager
         binding.rvWarpNodes.adapter = adapter
 
@@ -189,10 +197,9 @@ class WarpNodesFragment : Fragment() {
         if (_binding == null) return
         val target = if (collapsed) View.GONE else View.VISIBLE
         binding.layoutControlPanel.visibility = target
-        binding.btnToggleControl.text = if (collapsed) "展开" else "收起"
-        // 箭头：展开时朝下（可收起），收起时朝上（可展开）
-        binding.btnToggleControl.rotation =
-            if (collapsed) 180f else 0f
+        binding.tvToggleControl.text = if (collapsed) "展开" else "收起"
+        // 只旋转箭头：原来旋转整个按钮，文字会跟着转 180°，收起后「展开」是倒着的。
+        binding.ivToggleArrow.rotation = if (collapsed) 180f else 0f
         if (animate) {
             binding.layoutControlPanel.alpha = 0f
             binding.layoutControlPanel.animate()
@@ -682,74 +689,43 @@ class WarpNodesFragment : Fragment() {
             return VH(b)
         }
 
-        /** 每张卡片横向并排 2 个节点格，所以行数是节点数的向上取整。 */
-        override fun getItemCount(): Int = (items.size + 1) / 2
-
-        override fun onBindViewHolder(holder: VH, position: Int) {
-            val left = items.getOrNull(position * 2)
-            val right = items.getOrNull(position * 2 + 1)
-            bindCell(holder, left, leftSide = true)
-            if (right != null) {
-                holder.binding.cellRight.visibility = View.VISIBLE
-                holder.binding.viewCellDivider.visibility = View.VISIBLE
-                bindCell(holder, right, leftSide = false)
-            } else {
-                // 用 INVISIBLE 而不是 GONE：保持左格仍是半宽，避免最后一个单数节点被拉宽变形
-                holder.binding.cellRight.visibility = View.INVISIBLE
-                holder.binding.viewCellDivider.visibility = View.INVISIBLE
-                bindCell(holder, null, leftSide = false)
-            }
-        }
+        /** 一卡一节点，行数就是节点数。 */
+        override fun getItemCount(): Int = items.size
 
         /**
-         * 绑定单个节点格：三行「名称 / 协议·端口 / 延迟」，与 FlClash 参考图一致。
-         * 选中态由左侧竖条表示，不再改整卡描边（整卡描边会同时影响相邻格，语义混乱）。
+         * 绑定单张节点卡片：三行「名称 / 协议·端口 / 延迟」，与 FlClash 参考图一致。
+         *
+         * 选中态用「整卡描边高亮」：strokeColor 换成强调色、描边加粗，
+         * 这样一眼就能看出是哪一张卡被选中，而不是只靠左侧一条细竖条。
          */
-        private fun bindCell(holder: VH, item: WarpEndpoint?, leftSide: Boolean) {
+        override fun onBindViewHolder(holder: VH, position: Int) {
             val b = holder.binding
             val ctx = holder.itemView.context
-            val cell = if (leftSide) b.cellLeft else b.cellRight
-            val name = if (leftSide) b.tvNodeName else b.tvNodeNameRight
-            val proto = if (leftSide) b.tvProtocol else b.tvProtocolRight
-            val rtt = if (leftSide) b.tvRtt else b.tvRttRight
-            val bar = if (leftSide) b.viewSelectedBar else b.viewSelectedBarRight
-            val menu = if (leftSide) b.btnLeftMenu else b.btnRightMenu
-
-            if (item == null) {
-                name.text = ""
-                proto.text = ""
-                rtt.text = ""
-                bar.visibility = View.INVISIBLE
-                menu.visibility = View.INVISIBLE
-                cell.setOnClickListener(null)
-                cell.isClickable = false
-                return
-            }
-            cell.isClickable = true
+            val item = items[position]
 
             // 主标题：备注名 > 地区 > IP。WARP 节点最常见的标识就是 IP，
             // 有地区/备注信息时优先显示更易读的名字（与参考图「节点名」的层次一致）。
-            name.text = when {
+            b.tvNodeName.text = when {
                 item.custom && item.noteText.isNotBlank() -> item.noteText
                 item.regionDisplay.isNotBlank() -> item.regionDisplay
                 else -> item.ip
             }
             // 副标题：协议 + 端口，对应参考图里的「Vless」位置
-            proto.text = buildString {
+            b.tvProtocol.text = buildString {
                 append("WireGuard · ")
                 append(item.port)
                 if (item.custom) append(" · 固定")
             }
             // 第三行：延迟，对应参考图的「155 ms」
             val hasRtt = item.hasRtt
-            rtt.text = if (hasRtt) "${item.rttMs} ms" else "-- ms"
-            val rttColor = when {
-                !hasRtt -> R.color.text_muted
-                item.rttMs <= 80 -> R.color.accent_primary
-                item.rttMs <= 180 -> R.color.accent_amber
-                else -> R.color.accent_danger
+            b.tvRtt.text = if (hasRtt) "${item.rttMs} ms" else "-- ms"
+            val rttColorAttr = when {
+                !hasRtt -> R.attr.c_text_muted
+                item.rttMs <= 80 -> R.attr.c_accent_primary
+                item.rttMs <= 180 -> R.attr.c_accent_amber
+                else -> R.attr.c_accent_danger
             }
-            rtt.setTextColor(ContextCompat.getColor(ctx, rttColor))
+            b.tvRtt.setTextColor(MaterialColors.getColor(holder.itemView, rttColorAttr))
 
             val isLowest = lowestIp != null && item.ip == lowestIp
             val isSelected = if (autoLowest) {
@@ -757,10 +733,19 @@ class WarpNodesFragment : Fragment() {
             } else {
                 manualSelected?.ip == item.ip && manualSelected?.port == item.port
             }
-            bar.visibility = if (isSelected) View.VISIBLE else View.INVISIBLE
-            menu.visibility = View.VISIBLE
-            menu.setOnClickListener { onMenu(item) }
-            cell.setOnClickListener { onClick(item) }
+
+            // 整卡边框高亮：选中时描边换成强调色并加粗到 2dp，未选中保持 1dp 细边。
+            val density = ctx.resources.displayMetrics.density
+            b.cardWarpNode.strokeColor =
+                MaterialColors.getColor(
+                    holder.itemView,
+                    if (isSelected) R.attr.c_accent_primary else R.attr.c_stroke_subtle
+                )
+            b.cardWarpNode.strokeWidth = if (isSelected) 2f * density else 1f * density
+
+            b.btnNodeMenu.visibility = View.VISIBLE
+            b.btnNodeMenu.setOnClickListener { onMenu(item) }
+            b.cellRoot.setOnClickListener { onClick(item) }
         }
 
         class VH(val binding: ItemWarpNodeBinding) : RecyclerView.ViewHolder(binding.root)

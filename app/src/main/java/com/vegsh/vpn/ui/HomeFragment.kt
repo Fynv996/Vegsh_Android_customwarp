@@ -5,11 +5,11 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
-import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.vegsh.vpn.BuildConfig
 import com.vegsh.vpn.R
@@ -462,7 +462,6 @@ class HomeFragment : Fragment() {
     }
 
     private fun renderRuntimeState(snap: VpnRuntimeSnapshot) {
-        val ctx = requireContext()
         val stateOrExitChanged = lastRenderedState != snap.state || lastRenderedExitNode != snap.activeExitNode
         lastRenderedState = snap.state
         lastRenderedExitNode = snap.activeExitNode
@@ -475,7 +474,7 @@ class HomeFragment : Fragment() {
                     refreshTopologyAndPerApp()
                 }
                 binding.tvConnectLabel.text = "已连接 · 点击断开"
-                binding.ivPowerIcon.setColorFilter(ContextCompat.getColor(ctx, R.color.accent_primary))
+                binding.ivPowerIcon.setColorFilter(MaterialColors.getColor(binding.root, R.attr.c_accent_primary))
                 binding.tvStatusText.text = buildString {
                     append(snap.statusMessage)
                     if (snap.activeExitNode.isNotBlank()) {
@@ -486,25 +485,25 @@ class HomeFragment : Fragment() {
             }
             ConnectionState.CONNECTING -> {
                 binding.tvConnectLabel.text = "连接中 · 点击取消"
-                binding.ivPowerIcon.setColorFilter(ContextCompat.getColor(ctx, R.color.accent_amber))
+                binding.ivPowerIcon.setColorFilter(MaterialColors.getColor(binding.root, R.attr.c_accent_amber))
                 binding.tvStatusText.text = snap.statusMessage
                 binding.tvErrorBanner.visibility = View.GONE
             }
             ConnectionState.STOPPING -> {
                 binding.tvConnectLabel.text = "断开中 · 点击强制停止"
-                binding.ivPowerIcon.setColorFilter(ContextCompat.getColor(ctx, R.color.text_muted))
+                binding.ivPowerIcon.setColorFilter(MaterialColors.getColor(binding.root, R.attr.c_text_muted))
                 binding.tvStatusText.text = snap.statusMessage
             }
             ConnectionState.ERROR -> {
                 binding.tvConnectLabel.text = "重试连接"
-                binding.ivPowerIcon.setColorFilter(ContextCompat.getColor(ctx, R.color.accent_danger))
+                binding.ivPowerIcon.setColorFilter(MaterialColors.getColor(binding.root, R.attr.c_accent_danger))
                 binding.tvStatusText.text = snap.statusMessage
                 binding.tvErrorBanner.visibility = View.VISIBLE
                 binding.tvErrorBanner.text = snap.errorDetail.ifBlank { "连接失败，请检查网络或节点状态" }
             }
             ConnectionState.DISCONNECTED -> {
                 binding.tvConnectLabel.text = "点击连接"
-                binding.ivPowerIcon.setColorFilter(ContextCompat.getColor(ctx, R.color.text_secondary))
+                binding.ivPowerIcon.setColorFilter(MaterialColors.getColor(binding.root, R.attr.c_text_secondary))
                 binding.tvStatusText.text = disconnectedStatusText()
                 binding.tvErrorBanner.visibility = View.GONE
             }

@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  两套主题，只在「调色板」上不同，结构完全一致。
+  切换时 Activity 调 setTheme() 后 recreate()，全部布局里写着 ?attr/c_xxx 的颜色自动跟着换。
+
+    Theme.Vegsh       —— 原版绿色（默认）
+    Theme.Vegsh.Gray  —— 灰黑（取自原文里 WARP 节点页那套中性暗色）
+-->
 <resources>
+
+    <!-- ============ 原版绿色主题（默认） ============ -->
     <style name="Theme.Vegsh" parent="Theme.Material3.Dark.NoActionBar">
         <item name="colorPrimary">@color/accent_primary</item>
         <item name="colorOnPrimary">@color/bg_primary</item>
@@ -12,5 +21,62 @@
         <item name="colorOnSurfaceVariant">@color/text_secondary</item>
         <item name="android:statusBarColor">@color/bg_primary</item>
         <item name="android:navigationBarColor">@color/bg_surface</item>
+
+        <!-- 语义色板 -->
+        <item name="c_bg_primary">@color/bg_primary</item>
+        <item name="c_bg_surface">@color/bg_surface</item>
+        <item name="c_bg_surface_elevated">@color/bg_surface_elevated</item>
+        <item name="c_stroke_subtle">@color/stroke_subtle</item>
+        <item name="c_accent_primary">@color/accent_primary</item>
+        <item name="c_accent_primary_dark">@color/accent_primary_dark</item>
+        <item name="c_accent_secondary">@color/accent_secondary</item>
+        <item name="c_accent_amber">@color/accent_amber</item>
+        <item name="c_accent_danger">@color/accent_danger</item>
+        <item name="c_accent_jp">@color/accent_jp</item>
+        <item name="c_text_primary">@color/text_primary</item>
+        <item name="c_text_secondary">@color/text_secondary</item>
+        <item name="c_text_muted">@color/text_muted</item>
+        <item name="c_chip_bg">@color/chip_bg</item>
+        <item name="c_badge_green_bg">@color/badge_green_bg</item>
+        <item name="c_badge_blue_bg">@color/badge_blue_bg</item>
+        <item name="c_badge_rose_bg">@color/badge_rose_bg</item>
+        <item name="c_status_bar">@color/bg_primary</item>
+        <item name="c_nav_bar">@color/bg_surface</item>
     </style>
+
+    <!-- ============ 灰黑主题 ============ -->
+    <style name="Theme.Vegsh.Gray" parent="Theme.Vegsh">
+        <item name="colorPrimary">@color/gray_accent_primary</item>
+        <item name="colorOnPrimary">@color/gray_bg_primary</item>
+        <item name="colorSecondary">@color/gray_accent_secondary</item>
+        <item name="colorOnSecondary">@color/gray_bg_primary</item>
+        <item name="android:colorBackground">@color/gray_bg_primary</item>
+        <item name="colorSurface">@color/gray_bg_surface</item>
+        <item name="colorOnSurface">@color/gray_text_primary</item>
+        <item name="colorSurfaceVariant">@color/gray_bg_surface_elevated</item>
+        <item name="colorOnSurfaceVariant">@color/gray_text_secondary</item>
+        <item name="android:statusBarColor">@color/gray_bg_primary</item>
+        <item name="android:navigationBarColor">@color/gray_bg_surface</item>
+
+        <item name="c_bg_primary">@color/gray_bg_primary</item>
+        <item name="c_bg_surface">@color/gray_bg_surface</item>
+        <item name="c_bg_surface_elevated">@color/gray_bg_surface_elevated</item>
+        <item name="c_stroke_subtle">@color/gray_stroke_subtle</item>
+        <item name="c_accent_primary">@color/gray_accent_primary</item>
+        <item name="c_accent_primary_dark">@color/gray_accent_primary_dark</item>
+        <item name="c_accent_secondary">@color/gray_accent_secondary</item>
+        <item name="c_accent_amber">@color/gray_accent_amber</item>
+        <item name="c_accent_danger">@color/gray_accent_danger</item>
+        <item name="c_accent_jp">@color/gray_accent_jp</item>
+        <item name="c_text_primary">@color/gray_text_primary</item>
+        <item name="c_text_secondary">@color/gray_text_secondary</item>
+        <item name="c_text_muted">@color/gray_text_muted</item>
+        <item name="c_chip_bg">@color/gray_chip_bg</item>
+        <item name="c_badge_green_bg">@color/gray_badge_green_bg</item>
+        <item name="c_badge_blue_bg">@color/gray_badge_blue_bg</item>
+        <item name="c_badge_rose_bg">@color/gray_badge_rose_bg</item>
+        <item name="c_status_bar">@color/gray_bg_primary</item>
+        <item name="c_nav_bar">@color/gray_bg_surface</item>
+    </style>
+
 </resources>

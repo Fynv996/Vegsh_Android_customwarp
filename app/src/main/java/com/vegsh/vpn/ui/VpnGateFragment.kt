@@ -5,11 +5,11 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
-import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.color.MaterialColors
 import com.google.android.material.chip.Chip
 import com.vegsh.vpn.R
 import com.vegsh.vpn.data.PrefsStore
@@ -712,7 +712,6 @@ class VpnGateFragment : Fragment() {
 
         override fun onBindViewHolder(holder: VH, position: Int) {
             val item = items[position]
-            val ctx = holder.itemView.context
 
             holder.binding.tvVgCountryIsp.text = formatRegionLabel(item)
 
@@ -721,20 +720,20 @@ class VpnGateFragment : Fragment() {
                     holder.binding.tvVg204Badge.visibility = View.VISIBLE
                     holder.binding.tvVg204Badge.text = "${item.google204Ms}ms"
                     holder.binding.tvVg204Badge.setBackgroundColor(
-                        ContextCompat.getColor(ctx, R.color.badge_green_bg)
+                        MaterialColors.getColor(holder.itemView.rootView, R.attr.c_badge_green_bg)
                     )
                     holder.binding.tvVg204Badge.setTextColor(
-                        ContextCompat.getColor(ctx, R.color.accent_primary)
+                        MaterialColors.getColor(holder.itemView.rootView, R.attr.c_accent_primary)
                     )
                 }
                 item.google204Tested -> {
                     holder.binding.tvVg204Badge.visibility = View.VISIBLE
                     holder.binding.tvVg204Badge.text = "超时"
                     holder.binding.tvVg204Badge.setBackgroundColor(
-                        ContextCompat.getColor(ctx, R.color.chip_bg)
+                        MaterialColors.getColor(holder.itemView.rootView, R.attr.c_chip_bg)
                     )
                     holder.binding.tvVg204Badge.setTextColor(
-                        ContextCompat.getColor(ctx, R.color.text_muted)
+                        MaterialColors.getColor(holder.itemView.rootView, R.attr.c_text_muted)
                     )
                 }
                 else -> {
@@ -770,12 +769,12 @@ class VpnGateFragment : Fragment() {
             holder.binding.tvVgMetrics.text = "$pingPart · $speedStr · 在线 ${item.sessions}"
 
             val isSel = selected?.ip == item.ip && selected?.remotePort == item.remotePort
-            holder.binding.cardVpnGate.strokeColor = ContextCompat.getColor(
-                ctx,
+            holder.binding.cardVpnGate.strokeColor = MaterialColors.getColor(
+                holder.itemView,
                 when {
-                    isSel -> R.color.accent_secondary
-                    item.passedGoogle204 -> R.color.accent_primary
-                    else -> R.color.stroke_subtle
+                    isSel -> R.attr.c_accent_secondary
+                    item.passedGoogle204 -> R.attr.c_accent_primary
+                    else -> R.attr.c_stroke_subtle
                 }
             )
             holder.binding.cardVpnGate.strokeWidth = if (isSel) 3 else 1
@@ -814,28 +813,31 @@ class VpnGateFragment : Fragment() {
 
         override fun onBindViewHolder(holder: VH, position: Int) {
             val item = items[position]
-            val ctx = holder.itemView.context
 
             val countryLabel = ProtonRepository.countryDisplayName(item.exitCountry)
             holder.binding.tvProtonNodeTitle.text = "${item.name} · $countryLabel"
 
             holder.binding.tvProtonLoadBadge.text = "负载 ${item.load}%"
-            val (bgColor, textColor) = when {
-                item.load < 60 -> R.color.badge_green_bg to R.color.accent_primary
-                item.load < 85 -> R.color.badge_blue_bg to R.color.accent_amber
-                else -> R.color.badge_rose_bg to R.color.accent_danger
+            val (bgAttr, textAttr) = when {
+                item.load < 60 -> R.attr.c_badge_green_bg to R.attr.c_accent_primary
+                item.load < 85 -> R.attr.c_badge_blue_bg to R.attr.c_accent_amber
+                else -> R.attr.c_badge_rose_bg to R.attr.c_accent_danger
             }
-            holder.binding.tvProtonLoadBadge.setBackgroundColor(ContextCompat.getColor(ctx, bgColor))
-            holder.binding.tvProtonLoadBadge.setTextColor(ContextCompat.getColor(ctx, textColor))
+            holder.binding.tvProtonLoadBadge.setBackgroundColor(
+                MaterialColors.getColor(holder.itemView, bgAttr)
+            )
+            holder.binding.tvProtonLoadBadge.setTextColor(
+                MaterialColors.getColor(holder.itemView, textAttr)
+            )
 
             holder.binding.tvProtonNodeEndpoint.text = "${item.displayEndpoint} (WireGuard)"
             val cityPart = item.city.takeIf { it.isNotBlank() }?.let { "$it · " }.orEmpty()
             holder.binding.tvProtonNodeMeta.text = "${cityPart}免费节点 · 双重 WireGuard 链式出口"
 
             val isSel = selected?.nodeKey == item.nodeKey
-            holder.binding.cardProtonNode.strokeColor = ContextCompat.getColor(
-                ctx,
-                if (isSel) R.color.accent_secondary else R.color.stroke_subtle
+            holder.binding.cardProtonNode.strokeColor = MaterialColors.getColor(
+                holder.itemView,
+                if (isSel) R.attr.c_accent_secondary else R.attr.c_stroke_subtle
             )
             holder.binding.cardProtonNode.strokeWidth = if (isSel) 3 else 1
 

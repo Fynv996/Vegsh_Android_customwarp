@@ -11,8 +11,8 @@ android {
         applicationId = "com.vegsh.warp"
         minSdk = 24
         targetSdk = 34
-        versionCode = 25
-        versionName = "1.3.0"
+        versionCode = 26
+        versionName = "1.4.0"
         // 与原版 com.vegsh.vpn 共存：换 applicationId 即可，
         // namespace 保持 com.vegsh.vpn 不动，这样所有 Kotlin 源码的
         // package 声明与 R / Binding 引用都不用改。

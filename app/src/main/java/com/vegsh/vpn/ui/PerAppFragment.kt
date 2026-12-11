@@ -9,7 +9,6 @@ import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Toast
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -83,24 +82,14 @@ class PerAppFragment : Fragment() {
             PerAppMode.BYPASS_CHECKED -> binding.rbBypassChecked.isChecked = true
             PerAppMode.PROXY_CHECKED -> binding.rbProxyChecked.isChecked = true
             PerAppMode.GLOBAL_ALL -> binding.rbGlobalAll.isChecked = true
-            PerAppMode.SPLIT_CN_FOREIGN -> binding.rbSplitCnForeign.isChecked = true
         }
         binding.rgPerAppMode.setOnCheckedChangeListener { _, checkedId ->
             val mode = when (checkedId) {
                 R.id.rbProxyChecked -> PerAppMode.PROXY_CHECKED
                 R.id.rbGlobalAll -> PerAppMode.GLOBAL_ALL
-                R.id.rbSplitCnForeign -> PerAppMode.SPLIT_CN_FOREIGN
                 else -> PerAppMode.BYPASS_CHECKED
             }
             store.setPerAppMode(mode)
-            // 分流模式靠路由表生效，切换后必须重连才能重新下发路由
-            if (mode == PerAppMode.SPLIT_CN_FOREIGN) {
-                Toast.makeText(
-                    requireContext(),
-                    "已切换到智能分流，请重新连接 VPN 以生效",
-                    Toast.LENGTH_LONG
-                ).show()
-            }
         }
     }
 

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  双主题色板。
+
+  用法：布局里所有颜色都不再写 @color/xxx，而是写 ?attr/xxx，
+  这样切换主题时只要换 Activity 的 theme，整界面颜色自动跟着变，
+  不需要重建页面，也不需要给每个 View 单独 setTextColor。
+
+  三个主题：
+    Theme.Vegsh        —— 原版绿色（默认）
+    Theme.Vegsh.Gray   —— 灰黑（取自 WARP 节点页配色）
+-->
+<resources>
+
+    <!-- 背景层 -->
+    <attr name="c_bg_primary" format="reference|color" />
+    <attr name="c_bg_surface" format="reference|color" />
+    <attr name="c_bg_surface_elevated" format="reference|color" />
+    <attr name="c_stroke_subtle" format="reference|color" />
+
+    <!-- 强调色 -->
+    <attr name="c_accent_primary" format="reference|color" />
+    <attr name="c_accent_primary_dark" format="reference|color" />
+    <attr name="c_accent_secondary" format="reference|color" />
+    <attr name="c_accent_amber" format="reference|color" />
+    <attr name="c_accent_danger" format="reference|color" />
+    <attr name="c_accent_jp" format="reference|color" />
+
+    <!-- 文字 -->
+    <attr name="c_text_primary" format="reference|color" />
+    <attr name="c_text_secondary" format="reference|color" />
+    <attr name="c_text_muted" format="reference|color" />
+
+    <!-- 容器 / 徽标 -->
+    <attr name="c_chip_bg" format="reference|color" />
+    <attr name="c_badge_green_bg" format="reference|color" />
+    <attr name="c_badge_blue_bg" format="reference|color" />
+    <attr name="c_badge_rose_bg" format="reference|color" />
+
+    <!-- 状态栏 / 导航栏 -->
+    <attr name="c_status_bar" format="reference|color" />
+    <attr name="c_nav_bar" format="reference|color" />
+</resources>

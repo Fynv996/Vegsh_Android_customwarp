@@ -5,9 +5,9 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginBottom="10dp"
-    app:cardBackgroundColor="@color/bg_surface"
+    app:cardBackgroundColor="?attr/c_bg_surface"
     app:cardCornerRadius="14dp"
-    app:strokeColor="@color/stroke_subtle"
+    app:strokeColor="?attr/c_stroke_subtle"
     app:strokeWidth="1dp">
 
     <LinearLayout
@@ -28,7 +28,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="JP · SoftBank BB 光宽带"
-                android:textColor="@color/text_primary"
+                android:textColor="?attr/c_text_primary"
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
@@ -36,11 +36,11 @@
                 android:id="@+id/tvVg204Badge"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:background="@color/badge_green_bg"
+                android:background="?attr/c_badge_green_bg"
                 android:paddingHorizontal="7dp"
                 android:paddingVertical="2dp"
                 android:text="210ms"
-                android:textColor="@color/accent_primary"
+                android:textColor="?attr/c_accent_primary"
                 android:textSize="10.5sp"
                 android:textStyle="bold"
                 android:visibility="gone" />
@@ -60,7 +60,7 @@
                 android:fontFamily="monospace"
                 android:maxLines="1"
                 android:text="60.138.10.206:1239 (TCP)"
-                android:textColor="@color/accent_secondary"
+                android:textColor="?attr/c_accent_secondary"
                 android:textSize="12sp" />
 
             <TextView
@@ -72,7 +72,7 @@
                 android:paddingHorizontal="5dp"
                 android:paddingVertical="1dp"
                 android:text="家宽"
-                android:textColor="@color/accent_primary"
+                android:textColor="?attr/c_accent_primary"
                 android:textSize="10sp"
                 android:textStyle="bold"
                 android:visibility="gone" />
@@ -87,7 +87,7 @@
                 android:fontFamily="monospace"
                 android:maxLines="1"
                 android:text="· vpn567810523"
-                android:textColor="@color/text_muted"
+                android:textColor="?attr/c_text_muted"
                 android:textSize="11.5sp" />
         </LinearLayout>
 
@@ -98,7 +98,7 @@
             android:layout_marginTop="2dp"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="@color/text_muted"
+            android:textColor="?attr/c_text_muted"
             android:textSize="11sp"
             android:visibility="gone" />
 
@@ -115,7 +115,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="延迟 18ms · 带宽 120 Mbps · 在线 45"
-                android:textColor="@color/text_secondary"
+                android:textColor="?attr/c_text_secondary"
                 android:textSize="11.5sp" />
 
             <com.google.android.material.button.MaterialButton

@@ -13,7 +13,9 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.vegsh.vpn.BuildConfig
+import com.vegsh.vpn.data.AppTheme
 import com.vegsh.vpn.data.OpenSourceItem
 import com.vegsh.vpn.data.OpenSourceRegistry
 import com.vegsh.vpn.data.PrefsStore
@@ -87,6 +89,7 @@ class AboutFragment : Fragment() {
         }
 
         binding.tvAboutVersion.text = "v${BuildConfig.VERSION_NAME}"
+        setupThemeSwitch()
         binding.tvAboutRepoLink.text = UpdateChecker.GITHUB_REPO_URL
 
         val openRepo = {
@@ -133,6 +136,31 @@ class AboutFragment : Fragment() {
                     Toast.LENGTH_LONG
                 ).show()
             }
+        }
+    }
+
+    /**
+     * 主题切换入口：显示当前主题，点「切换」弹单选，选中后交给 MainActivity 重建换肤。
+     * 这里只负责展示与转交，真正的 setTheme + recreate 在 MainActivity.applyTheme()。
+     */
+    private fun setupThemeSwitch() {
+        val current = store.getTheme()
+        binding.tvThemeCurrent.text = "${current.title} · ${current.subtitle}"
+        binding.btnThemeSwitch.setOnClickListener {
+            val themes = AppTheme.values()
+            val labels = themes.map { "${it.title}（${it.subtitle}）" }.toTypedArray()
+            val checkedIndex = themes.indexOf(store.getTheme()).coerceAtLeast(0)
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle("选择主题")
+                .setSingleChoiceItems(labels, checkedIndex) { dialog, which ->
+                    dialog.dismiss()
+                    val picked = themes[which]
+                    if (picked != store.getTheme()) {
+                        (requireActivity() as? MainActivity)?.applyTheme(picked)
+                    }
+                }
+                .setNegativeButton("取消", null)
+                .show()
         }
     }
 

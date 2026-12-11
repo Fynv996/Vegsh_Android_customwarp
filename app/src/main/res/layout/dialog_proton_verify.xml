@@ -2,13 +2,13 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg_surface"
+    android:background="?attr/c_bg_surface"
     android:orientation="vertical">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/bg_surface_elevated"
+        android:background="?attr/c_bg_surface_elevated"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="14dp"
@@ -25,7 +25,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Proton 人机验证"
-                android:textColor="@color/text_primary"
+                android:textColor="?attr/c_text_primary"
                 android:textSize="16sp"
                 android:textStyle="bold" />
 
@@ -37,7 +37,7 @@
                 android:ellipsize="end"
                 android:maxLines="2"
                 android:text="正在通过 WARP 通道加载官方人机验证页面…"
-                android:textColor="@color/text_secondary"
+                android:textColor="?attr/c_text_secondary"
                 android:textSize="11.5sp" />
         </LinearLayout>
 
@@ -49,7 +49,7 @@
             android:minWidth="56dp"
             android:paddingHorizontal="10dp"
             android:text="刷新"
-            android:textColor="@color/accent_secondary"
+            android:textColor="?attr/c_accent_secondary"
             android:textSize="13sp" />
 
         <Button
@@ -60,7 +60,7 @@
             android:minWidth="56dp"
             android:paddingHorizontal="10dp"
             android:text="关闭"
-            android:textColor="@color/text_secondary"
+            android:textColor="?attr/c_text_secondary"
             android:textSize="13sp" />
     </LinearLayout>
 
@@ -70,7 +70,7 @@
         android:layout_width="match_parent"
         android:layout_height="3dp"
         android:indeterminate="true"
-        android:indeterminateTint="@color/accent_primary" />
+        android:indeterminateTint="?attr/c_accent_primary" />
 
     <FrameLayout
         android:layout_width="match_parent"
@@ -87,7 +87,7 @@
             android:id="@+id/layoutVerifyError"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="@color/bg_surface"
+            android:background="?attr/c_bg_surface"
             android:gravity="center"
             android:orientation="vertical"
             android:padding="24dp"
@@ -99,7 +99,7 @@
                 android:layout_height="wrap_content"
                 android:gravity="center"
                 android:text="人机验证页面加载失败"
-                android:textColor="@color/text_primary"
+                android:textColor="?attr/c_text_primary"
                 android:textSize="14sp" />
 
             <Button
@@ -107,9 +107,9 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
-                android:backgroundTint="@color/accent_primary"
+                android:backgroundTint="?attr/c_accent_primary"
                 android:text="重新加载验证页"
-                android:textColor="@color/bg_primary" />
+                android:textColor="?attr/c_bg_primary" />
         </LinearLayout>
     </FrameLayout>
 

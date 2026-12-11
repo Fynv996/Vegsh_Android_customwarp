@@ -17,9 +17,9 @@
             android:id="@+id/cardVpnGateHeader"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            app:cardBackgroundColor="@color/bg_surface"
+            app:cardBackgroundColor="?attr/c_bg_surface"
             app:cardCornerRadius="16dp"
-            app:strokeColor="@color/stroke_subtle"
+            app:strokeColor="?attr/c_stroke_subtle"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -44,7 +44,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="VPNGate 链式代理节点"
-                            android:textColor="@color/text_primary"
+                            android:textColor="?attr/c_text_primary"
                             android:textSize="15sp"
                             android:textStyle="bold" />
 
@@ -54,7 +54,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
                             android:text="当前未选择出口节点"
-                            android:textColor="@color/accent_secondary"
+                            android:textColor="?attr/c_accent_secondary"
                             android:textSize="12sp" />
                     </LinearLayout>
 
@@ -104,7 +104,7 @@
                         android:paddingHorizontal="12dp"
                         android:text="延迟测试"
                         android:textSize="12sp"
-                        app:backgroundTint="@color/accent_primary" />
+                        app:backgroundTint="?attr/c_accent_primary" />
                 </LinearLayout>
 
                 <HorizontalScrollView
@@ -130,7 +130,7 @@
                     android:layout_marginTop="8dp"
                     android:indeterminate="true"
                     android:visibility="gone"
-                    app:indicatorColor="@color/accent_primary" />
+                    app:indicatorColor="?attr/c_accent_primary" />
 
                 <TextView
                     android:id="@+id/tvVpnGateStatus"
@@ -138,7 +138,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
                     android:text="默认折叠，点击「刷新」后自动展开全部 VPNGate 节点，可按国家筛选并测速"
-                    android:textColor="@color/text_muted"
+                    android:textColor="?attr/c_text_muted"
                     android:textSize="11sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
@@ -157,9 +157,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            app:cardBackgroundColor="@color/bg_surface"
+            app:cardBackgroundColor="?attr/c_bg_surface"
             app:cardCornerRadius="16dp"
-            app:strokeColor="@color/stroke_subtle"
+            app:strokeColor="?attr/c_stroke_subtle"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -184,7 +184,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="Proton VPN 免费节点"
-                            android:textColor="@color/text_primary"
+                            android:textColor="?attr/c_text_primary"
                             android:textSize="15sp"
                             android:textStyle="bold" />
 
@@ -194,7 +194,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
                             android:text="当前未选择 Proton 出口节点"
-                            android:textColor="@color/accent_secondary"
+                            android:textColor="?attr/c_accent_secondary"
                             android:textSize="12sp" />
                     </LinearLayout>
 
@@ -247,7 +247,7 @@
                     android:layout_marginTop="8dp"
                     android:indeterminate="true"
                     android:visibility="gone"
-                    app:indicatorColor="@color/accent_primary" />
+                    app:indicatorColor="?attr/c_accent_primary" />
 
                 <TextView
                     android:id="@+id/tvProtonStatus"
@@ -255,7 +255,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
                     android:text="默认折叠，点击「刷新」后自动获取并展开 Proton VPN 免费节点（支持人机验证）"
-                    android:textColor="@color/text_muted"
+                    android:textColor="?attr/c_text_muted"
                     android:textSize="11sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>

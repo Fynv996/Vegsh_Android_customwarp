@@ -9,9 +9,9 @@
     <com.google.android.material.card.MaterialCardView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        app:cardBackgroundColor="@color/bg_surface"
+        app:cardBackgroundColor="?attr/c_bg_surface"
         app:cardCornerRadius="16dp"
-        app:strokeColor="@color/stroke_subtle"
+        app:strokeColor="?attr/c_stroke_subtle"
         app:strokeWidth="1dp">
 
         <LinearLayout
@@ -24,7 +24,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="分应用代理模式"
-                android:textColor="@color/text_primary"
+                android:textColor="?attr/c_text_primary"
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
@@ -39,7 +39,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="仅勾选应用直连，其余应用（含系统应用）走VPN"
-                    android:textColor="@color/accent_primary"
+                    android:textColor="?attr/c_accent_primary"
                     android:textSize="12.5sp"
                     android:textStyle="bold" />
 
@@ -48,7 +48,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="仅勾选应用走VPN，其余应用直连"
-                    android:textColor="@color/text_primary"
+                    android:textColor="?attr/c_text_primary"
                     android:textSize="12.5sp" />
 
                 <com.google.android.material.radiobutton.MaterialRadioButton
@@ -56,17 +56,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="全局代理（所有应用含系统应用走VPN）"
-                    android:textColor="@color/text_primary"
+                    android:textColor="?attr/c_text_primary"
                     android:textSize="12.5sp" />
-
-                <com.google.android.material.radiobutton.MaterialRadioButton
-                    android:id="@+id/rbSplitCnForeign"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="智能分流（国内直连 / 国外走节点）"
-                    android:textColor="@color/accent_secondary"
-                    android:textSize="12.5sp"
-                    android:textStyle="bold" />
             </RadioGroup>
 
             <com.google.android.material.textfield.TextInputLayout
@@ -74,7 +65,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
                 android:hint="搜索应用名称或包名…"
-                app:boxBackgroundColor="@color/bg_surface_elevated"
+                app:boxBackgroundColor="?attr/c_bg_surface_elevated"
                 app:boxCornerRadiusBottomEnd="12dp"
                 app:boxCornerRadiusBottomStart="12dp"
                 app:boxCornerRadiusTopEnd="12dp"
@@ -86,7 +77,7 @@
                     android:layout_height="wrap_content"
                     android:imeOptions="actionSearch"
                     android:singleLine="true"
-                    android:textColor="@color/text_primary"
+                    android:textColor="?attr/c_text_primary"
                     android:textSize="13sp" />
             </com.google.android.material.textfield.TextInputLayout>
 
@@ -102,7 +93,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="36dp"
                     android:text="显示系统应用"
-                    android:textColor="@color/text_secondary"
+                    android:textColor="?attr/c_text_secondary"
                     android:textSize="12sp" />
 
                 <com.google.android.material.checkbox.MaterialCheckBox
@@ -111,7 +102,7 @@
                     android:layout_height="36dp"
                     android:layout_marginStart="8dp"
                     android:text="仅看已选"
-                    android:textColor="@color/text_secondary"
+                    android:textColor="?attr/c_text_secondary"
                     android:textSize="12sp" />
 
                 <View
@@ -124,7 +115,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="已选 0"
-                    android:textColor="@color/accent_secondary"
+                    android:textColor="?attr/c_accent_secondary"
                     android:textSize="12sp"
                     android:textStyle="bold" />
             </LinearLayout>

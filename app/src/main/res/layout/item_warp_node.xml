@@ -1,183 +1,88 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  仿 FlClash 的节点卡片：
-  整行是一张卡片，卡片内部横向并排 2 个节点格，每格竖排 3 行
-  「名称 / 协议 / 延迟」，与参考图一致。
-  选中格左侧显示高亮竖条 viewSelectedBar。
+  节点卡片：一个节点 = 一张卡片。
+  改成「一卡一节点」的原因：
+    1) 原来两格塞在同一张卡里，节点数为单数时右格只能是 INVISIBLE，
+       留下半屏空洞；一卡一节点后由 GridLayoutManager 自动排布，不会再有空洞。
+    2) 选中态要高亮「整圈边框」，两格同卡时描的是同一张卡，无法只圈中一个格子。
+  宽度由网格等分（spanCount=2），左右间距由 layout_marginHorizontal 提供。
 -->
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/cardWarpNode"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:layout_marginHorizontal="4dp"
     android:layout_marginBottom="8dp"
-    app:cardBackgroundColor="@color/warp_card_bg"
+    app:cardBackgroundColor="?attr/c_bg_surface"
     app:cardCornerRadius="14dp"
-    app:strokeColor="@color/warp_card_stroke"
+    app:strokeColor="?attr/c_stroke_subtle"
     app:strokeWidth="1dp">
 
     <LinearLayout
+        android:id="@+id/cellRoot"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:background="?attr/selectableItemBackground"
+        android:clickable="true"
+        android:focusable="true"
         android:orientation="horizontal">
 
-        <!-- ===== 左格 ===== -->
         <LinearLayout
-            android:id="@+id/cellLeft"
             android:layout_width="0dp"
-            android:layout_height="match_parent"
+            android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:orientation="horizontal">
+            android:orientation="vertical"
+            android:paddingStart="11dp"
+            android:paddingTop="11dp"
+            android:paddingEnd="4dp"
+            android:paddingBottom="11dp">
 
-            <View
-                android:id="@+id/viewSelectedBar"
-                android:layout_width="3dp"
-                android:layout_height="match_parent"
-                android:background="@color/accent_primary"
-                android:visibility="invisible" />
-
-            <LinearLayout
-                android:layout_width="0dp"
+            <TextView
+                android:id="@+id/tvNodeName"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:orientation="vertical"
-                android:paddingStart="11dp"
-                android:paddingTop="13dp"
-                android:paddingEnd="9dp"
-                android:paddingBottom="13dp">
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="8.35.211.10"
+                android:textColor="?attr/c_text_primary"
+                android:textSize="13.5sp"
+                android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/tvNodeName"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:text="8.35.211.10"
-                    android:textColor="@color/warp_title"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
+            <TextView
+                android:id="@+id/tvProtocol"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="WireGuard"
+                android:textColor="?attr/c_text_muted"
+                android:textSize="11sp" />
 
-                <TextView
-                    android:id="@+id/tvProtocol"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:text="WireGuard"
-                    android:textColor="@color/warp_subtitle"
-                    android:textSize="11sp" />
-
-                <TextView
-                    android:id="@+id/tvRtt"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="7dp"
-                    android:text="-- ms"
-                    android:textColor="@color/accent_primary"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <ImageButton
-                android:id="@+id/btnLeftMenu"
-                android:layout_width="26dp"
-                android:layout_height="26dp"
-                android:layout_gravity="top"
-                android:layout_marginTop="9dp"
-                android:layout_marginEnd="3dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="节点操作"
-                android:padding="5dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_more_vert"
-                android:visibility="gone" />
+            <TextView
+                android:id="@+id/tvRtt"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="-- ms"
+                android:textColor="?attr/c_accent_primary"
+                android:textSize="12.5sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- 两格之间的细分割线 -->
-        <View
-            android:id="@+id/viewCellDivider"
-            android:layout_width="1dp"
-            android:layout_height="match_parent"
-            android:background="@color/warp_card_stroke" />
-
-        <!-- ===== 右格 ===== -->
-        <LinearLayout
-            android:id="@+id/cellRight"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:orientation="horizontal">
-
-            <View
-                android:id="@+id/viewSelectedBarRight"
-                android:layout_width="3dp"
-                android:layout_height="match_parent"
-                android:background="@color/accent_primary"
-                android:visibility="invisible" />
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:orientation="vertical"
-                android:paddingStart="11dp"
-                android:paddingTop="13dp"
-                android:paddingEnd="9dp"
-                android:paddingBottom="13dp">
-
-                <TextView
-                    android:id="@+id/tvNodeNameRight"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:text="8.39.125.12"
-                    android:textColor="@color/warp_title"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/tvProtocolRight"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:text="WireGuard"
-                    android:textColor="@color/warp_subtitle"
-                    android:textSize="11sp" />
-
-                <TextView
-                    android:id="@+id/tvRttRight"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="7dp"
-                    android:text="-- ms"
-                    android:textColor="@color/accent_primary"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <ImageButton
-                android:id="@+id/btnRightMenu"
-                android:layout_width="26dp"
-                android:layout_height="26dp"
-                android:layout_gravity="top"
-                android:layout_marginTop="9dp"
-                android:layout_marginEnd="3dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="节点操作"
-                android:padding="5dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_more_vert"
-                android:visibility="gone" />
-        </LinearLayout>
+        <ImageButton
+            android:id="@+id/btnNodeMenu"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:layout_gravity="top"
+            android:layout_marginTop="7dp"
+            android:layout_marginEnd="3dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="节点操作"
+            android:padding="4dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_more_vert"
+            android:visibility="gone" />
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

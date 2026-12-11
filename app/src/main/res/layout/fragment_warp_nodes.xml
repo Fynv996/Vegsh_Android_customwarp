@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/warp_page_bg"
+    android:background="?attr/c_bg_primary"
     android:orientation="vertical"
     android:padding="14dp">
 
@@ -20,24 +20,43 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="WARP 节点"
-            android:textColor="@color/warp_title"
+            android:textColor="?attr/c_text_primary"
             android:textSize="15sp"
             android:textStyle="bold" />
 
-        <com.google.android.material.button.MaterialButton
+        <!--
+          折叠/展开按钮：文字与箭头拆成两个 View。
+          原来直接旋转整个 MaterialButton，导致文字跟着转 180°，收起后「展开」是倒着的。
+          现在只旋转箭头 ivToggleArrow，文字永远正着显示。
+        -->
+        <LinearLayout
             android:id="@+id/btnToggleControl"
-            style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="wrap_content"
             android:layout_height="36dp"
-            android:minWidth="0dp"
-            android:paddingHorizontal="10dp"
-            android:text="收起"
-            android:textColor="@color/accent_secondary"
-            android:textSize="12.5sp"
-            app:icon="@drawable/ic_chevron_down"
-            app:iconGravity="textEnd"
-            app:iconPadding="4dp"
-            app:iconSize="16dp" />
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="10dp">
+
+            <TextView
+                android:id="@+id/tvToggleControl"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="收起"
+                android:textColor="?attr/c_accent_secondary"
+                android:textSize="12.5sp" />
+
+            <ImageView
+                android:id="@+id/ivToggleArrow"
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:layout_marginStart="4dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_chevron_down"
+                app:tint="?attr/c_accent_secondary" />
+        </LinearLayout>
     </LinearLayout>
 
     <!-- 可折叠的控制区：收起后只剩顶栏 + 分组标签 + 节点列表 -->
@@ -51,9 +70,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            app:cardBackgroundColor="@color/warp_card_bg"
+            app:cardBackgroundColor="?attr/c_bg_surface"
             app:cardCornerRadius="16dp"
-            app:strokeColor="@color/warp_card_stroke"
+            app:strokeColor="?attr/c_stroke_subtle"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -73,7 +92,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:text="连接时自动选择最低延迟节点"
-                        android:textColor="@color/warp_title"
+                        android:textColor="?attr/c_text_primary"
                         android:textSize="14sp"
                         android:textStyle="bold" />
 
@@ -152,7 +171,7 @@
                         android:layout_height="42dp"
                         android:layout_marginStart="8dp"
                         android:text="停止"
-                        android:textColor="@color/accent_danger"
+                        android:textColor="?attr/c_accent_danger"
                         android:textSize="13sp"
                         android:visibility="gone" />
                 </LinearLayout>
@@ -170,7 +189,7 @@
                         android:layout_height="40dp"
                         android:layout_weight="1"
                         android:text="+ 自定义节点"
-                        android:textColor="@color/accent_secondary"
+                        android:textColor="?attr/c_accent_secondary"
                         android:textSize="13sp" />
 
                     <com.google.android.material.button.MaterialButton
@@ -180,8 +199,8 @@
                         android:layout_height="40dp"
                         android:layout_marginStart="8dp"
                         android:layout_weight="1"
-                        android:text="固定当前最优节点"
-                        android:textColor="@color/accent_primary"
+                        android:text="固定最优节点"
+                        android:textColor="?attr/c_accent_primary"
                         android:textSize="13sp" />
                 </LinearLayout>
 
@@ -191,8 +210,8 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
                     android:visibility="gone"
-                    app:indicatorColor="@color/accent_primary"
-                    app:trackColor="@color/bg_surface_elevated" />
+                    app:indicatorColor="?attr/c_accent_primary"
+                    app:trackColor="?attr/c_bg_surface_elevated" />
 
                 <TextView
                     android:id="@+id/tvScanSummary"
@@ -200,7 +219,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:text=""
-                    android:textColor="@color/text_secondary"
+                    android:textColor="?attr/c_text_secondary"
                     android:textSize="12sp"
                     android:visibility="gone" />
             </LinearLayout>
@@ -251,7 +270,7 @@
         android:layout_marginTop="8dp"
         android:layout_marginBottom="6dp"
         android:text=""
-        android:textColor="@color/warp_subtitle"
+        android:textColor="?attr/c_text_muted"
         android:textSize="11sp" />
 
     <FrameLayout
@@ -272,7 +291,7 @@
             android:gravity="center"
             android:lineSpacingExtra="4dp"
             android:text=""
-            android:textColor="@color/warp_subtitle"
+            android:textColor="?attr/c_text_muted"
             android:textSize="12sp"
             android:visibility="gone" />
     </FrameLayout>

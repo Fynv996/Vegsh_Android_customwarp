@@ -7,7 +7,6 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.VpnService
-import android.net.IpPrefix
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Log
@@ -47,7 +46,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicLong
-import java.net.InetAddress
 
 class VegshVpnService : VpnService() {
 
@@ -1017,21 +1015,11 @@ class VegshVpnService : VpnService() {
             .addAddress(ipv4, 32)
 
         val perAppMode = store.getPerAppMode()
-        val splitEnabled = perAppMode == PerAppMode.SPLIT_CN_FOREIGN
-
-        if (splitEnabled) {
-            applySplitRoutes(builder)
-        } else {
-            builder.addRoute("0.0.0.0", 0)
-        }
-
+        builder.addRoute("0.0.0.0", 0)
         if (ipv6.isNotBlank()) {
             try {
                 builder.addAddress(ipv6, 128)
-                // 分流模式下不接管 IPv6 路由：否则全部 IPv6 流量都进隧道，分流就失去意义。
-                if (!splitEnabled) {
-                    builder.addRoute("::", 0)
-                }
+                builder.addRoute("::", 0)
             } catch (_: Throwable) {
                 // Ignore if device/kernel rejects IPv6 address
             }
@@ -1047,62 +1035,6 @@ class VegshVpnService : VpnService() {
         }
         applyPerAppRules(builder)
         return builder
-    }
-
-    /**
-     * 智能分流的路由下发：只让 TUN 接管「国外网段」，
-     * 国内网段不在路由表里 → 系统直接走本机网络，完全不经过隧道。
-     *
-     * 两条路径互斥：
-     *   - API 33+ 用 excludeRoute()：全量路由 + 排除国内 2534 条，路由表最小；
-     *   - API 24~32 没有 excludeRoute，改为正向下发国外 5786 条。
-     *
-     * 无论哪条路径，私网与保留段（10/8、192.168/16、100.64/10…）都已被
-     * 从国外网段里剔除，保证局域网访问（投屏、路由器管理页、热点共享）不会被拉进隧道。
-     */
-    private fun applySplitRoutes(builder: Builder) {
-        if (Build.VERSION.SDK_INT >= 33) {
-            builder.addRoute("0.0.0.0", 0)
-            val china = CidrRouteTable.china(this)
-            var excluded = 0
-            var failed = 0
-            for (cidr in china) {
-                val (addr, len) = CidrRouteTable.splitCidr(cidr) ?: continue
-                try {
-                    builder.excludeRoute(IpPrefix(InetAddress.getByName(addr), len))
-                    excluded++
-                } catch (_: Throwable) {
-                    failed++
-                }
-            }
-            // 排除条数太少说明数据没读到，继续全量等于关闭分流（国内也走节点），
-            // 这种情况宁可退回全量并明确告警，也不要让用户拿到一个「看似分流实则全代理」的隧道。
-            if (excluded < china.size / 2) {
-                Log.w(TAG, "智能分流：国内排除仅成功 $excluded/${china.size} 条（失败 $failed），分流不可靠")
-            } else {
-                Log.i(TAG, "智能分流：全量路由 + 排除国内 $excluded/${china.size} 条")
-            }
-        } else {
-            val foreign = CidrRouteTable.foreign(this)
-            var added = 0
-            var failed = 0
-            for (cidr in foreign) {
-                val (addr, len) = CidrRouteTable.splitCidr(cidr) ?: continue
-                try {
-                    builder.addRoute(addr, len)
-                    added++
-                } catch (_: Throwable) {
-                    failed++
-                }
-            }
-            // 兜底：一条都没加上时退回全量，避免出现「连上了但完全没网」。
-            if (added == 0) {
-                builder.addRoute("0.0.0.0", 0)
-                Log.w(TAG, "智能分流：国外路由全部下发失败，已退回全量代理")
-            } else {
-                Log.i(TAG, "智能分流：仅接管国外网段 $added/${foreign.size} 条（失败 $failed）")
-            }
-        }
     }
 
     /**
@@ -1134,11 +1066,6 @@ class VegshVpnService : VpnService() {
                 }
             }
             PerAppMode.GLOBAL_ALL -> {
-                safeDisallow(builder, packageName)
-            }
-            PerAppMode.SPLIT_CN_FOREIGN -> {
-                // 分流模式对所有应用生效，靠路由表区分国内/国外，不在这里做应用级排除。
-                // 只排除自身，避免 VPN 自己的流量被自己的隧道抓回去。
                 safeDisallow(builder, packageName)
             }
         }

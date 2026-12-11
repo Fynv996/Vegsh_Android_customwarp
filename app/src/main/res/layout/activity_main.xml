@@ -3,17 +3,17 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg_primary"
+    android:background="?attr/c_bg_primary"
     android:orientation="vertical">
 
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/toolbar"
         android:layout_width="match_parent"
         android:layout_height="56dp"
-        android:background="@color/bg_primary"
+        android:background="?attr/c_bg_primary"
         app:title="@string/app_name"
-        app:titleTextColor="@color/text_primary"
-        app:subtitleTextColor="@color/text_secondary" />
+        app:titleTextColor="?attr/c_text_primary"
+        app:subtitleTextColor="?attr/c_text_secondary" />
 
     <FrameLayout
         android:id="@+id/fragmentContainer"
@@ -25,9 +25,9 @@
         android:id="@+id/bottomNav"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/bg_surface"
-        app:itemIconTint="@color/text_primary"
-        app:itemTextColor="@color/text_secondary"
+        android:background="?attr/c_bg_surface"
+        app:itemIconTint="?attr/c_text_primary"
+        app:itemTextColor="?attr/c_text_secondary"
         app:labelVisibilityMode="labeled"
         app:menu="@menu/bottom_nav_menu" />
 
