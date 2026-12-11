@@ -19,6 +19,7 @@ import com.vegsh.vpn.data.PrefsStore
 import com.vegsh.vpn.data.ProxyMode
 import com.vegsh.vpn.data.WarpEndpoint
 import com.vegsh.vpn.data.WarpGoogleProbeRequest
+import com.vegsh.vpn.data.WarpHandshakeProbeRequest
 import com.vegsh.vpn.data.WireGuardNativeConfig
 import com.vegsh.vpn.vpn.ConnectionState
 import com.vegsh.vpn.vpn.VpnRuntimeState
@@ -172,6 +173,32 @@ class WarpNodesFragment : Fragment() {
         binding.chipGroupTabs.setOnCheckedStateChangeListener { _, checkedIds ->
             val newTab = if (checkedIds.contains(R.id.chipTabScanned)) TAB_SCANNED else TAB_PINNED
             applyTabSwitch(newTab)
+        }
+
+        // 顶部控制区折叠：收起后只剩「分组标签 + 节点列表」
+        applyControlCollapsed(store.isWarpControlCollapsed(), animate = false)
+        binding.btnToggleControl.setOnClickListener {
+            val collapseNow = binding.layoutControlPanel.visibility == View.VISIBLE
+            applyControlCollapsed(collapseNow, animate = true)
+            store.setWarpControlCollapsed(collapseNow)
+        }
+    }
+
+    /** 应用顶部控制区的收起/展开状态。 */
+    private fun applyControlCollapsed(collapsed: Boolean, animate: Boolean) {
+        if (_binding == null) return
+        val target = if (collapsed) View.GONE else View.VISIBLE
+        binding.layoutControlPanel.visibility = target
+        binding.btnToggleControl.text = if (collapsed) "展开" else "收起"
+        // 箭头：展开时朝下（可收起），收起时朝上（可展开）
+        binding.btnToggleControl.rotation =
+            if (collapsed) 180f else 0f
+        if (animate) {
+            binding.layoutControlPanel.alpha = 0f
+            binding.layoutControlPanel.animate()
+                .alpha(1f)
+                .setDuration(140)
+                .start()
         }
     }
 
@@ -455,6 +482,34 @@ class WarpNodesFragment : Fragment() {
                 }
                 return@launch
             }
+
+            // ① 先测「节点 <-> 本机」握手延迟：这一步不需要建隧道，纯 UDP 往返，
+            //    即使隧道连不上也能拿到真实网络延迟。
+            val handshake = withContext(Dispatchers.IO) {
+                NativeVpnCore.probeWarpHandshakeParsed(
+                    WarpHandshakeProbeRequest(
+                        privateKey = account.privateKey,
+                        peerPublicKey = account.peerPublicKey,
+                        endpoint = node.ip,
+                        port = node.port,
+                        reserved = account.reserved,
+                        timeoutMs = 3000,
+                        attempts = 3
+                    )
+                )
+            }
+            if (_binding == null) return@launch
+
+            if (!handshake.ok) {
+                Toast.makeText(
+                    requireContext(),
+                    "${node.address} 不可用：${handshake.error.ifBlank { "WireGuard 握手无响应" }}",
+                    Toast.LENGTH_LONG
+                ).show()
+                return@launch
+            }
+
+            // ② 再测隧道内的 Google 204 延迟：必须先握手成功才有意义。
             val resp = withContext(Dispatchers.IO) {
                 NativeVpnCore.probeWarpGoogle204Parsed(
                     WarpGoogleProbeRequest(
@@ -472,23 +527,29 @@ class WarpNodesFragment : Fragment() {
                 )
             }
             if (_binding == null) return@launch
+
+            val handshakeRtt = handshake.bestRttMs.coerceAtLeast(1L)
             if (resp.ok) {
                 val updated = node.copy(
-                    rttMs = resp.rttMs.coerceAtLeast(1L),
+                    rttMs = handshakeRtt,
                     googleRttMs = resp.rttMs.coerceAtLeast(1L)
                 )
                 if (applyProbeResult(updated)) {
                     WarpScanCoordinator.refreshPinned(store)
                     Toast.makeText(
                         requireContext(),
-                        "${updated.address} 可用 · Google ${extendedRtt(resp.rttMs)}ms",
+                        "${updated.address} 节点 ${handshakeRtt}ms · Google ${extendedRtt(resp.rttMs)}ms",
                         Toast.LENGTH_LONG
                     ).show()
                 }
             } else {
+                // 握手成功但隧道内 204 失败：节点可达但出口不佳，仍记录握手延迟
+                val updated = node.copy(rttMs = handshakeRtt, googleRttMs = 0L)
+                applyProbeResult(updated)
+                WarpScanCoordinator.refreshPinned(store)
                 Toast.makeText(
                     requireContext(),
-                    "${node.address} 不可用：${resp.error.ifBlank { "握手或 Google 探测失败" }}",
+                    "${node.address} 节点 ${handshakeRtt}ms，但隧道内 Google 探测失败：${resp.error.ifBlank { "超时" }}",
                     Toast.LENGTH_LONG
                 ).show()
             }
@@ -624,7 +685,7 @@ class WarpNodesFragment : Fragment() {
         override fun onBindViewHolder(holder: VH, position: Int) {
             val item = items[position]
             val ctx = holder.itemView.context
-            holder.binding.tvEndpoint.text = item.address
+            holder.binding.tvEndpoint.text = item.ip
             if (item.rttMs in 1L..9998L) {
                 holder.binding.tvRtt.text = "${item.rttMs} ms"
             } else {
@@ -643,7 +704,6 @@ class WarpNodesFragment : Fragment() {
             } else {
                 holder.binding.tv8xBadge.visibility = View.GONE
             }
-
             if (item.custom && item.noteText.isNotBlank()) {
                 holder.binding.tvRegionBadge.visibility = View.VISIBLE
                 holder.binding.tvRegionBadge.text = item.noteText
@@ -656,7 +716,7 @@ class WarpNodesFragment : Fragment() {
                     holder.binding.tvRegionBadge.visibility = View.GONE
                 }
             }
-
+            // 延迟档位配色：<=80 绿 / <=180 琥珀 / 其余红 / 未测灰（仿 FlClash 的延迟徽标）
             val rttColor = when {
                 item.rttMs !in 1L..9998L -> R.color.text_muted
                 item.rttMs <= 80 -> R.color.accent_primary
@@ -665,31 +725,36 @@ class WarpNodesFragment : Fragment() {
             }
             holder.binding.tvRtt.setTextColor(ContextCompat.getColor(ctx, rttColor))
 
+            // 选中态：FlClash 用左侧竖条，而非整卡描边
             val isSelected = if (autoLowest) {
                 isLowest
             } else {
                 manualSelected?.ip == item.ip && manualSelected?.port == item.port
             }
+            holder.binding.viewSelectedBar.visibility =
+                if (isSelected) View.VISIBLE else View.INVISIBLE
             holder.binding.cardWarpNode.strokeColor = ContextCompat.getColor(
                 ctx,
                 if (isSelected) R.color.accent_primary else R.color.stroke_subtle
             )
-            holder.binding.cardWarpNode.strokeWidth = if (isSelected) 3 else 1
+            holder.binding.cardWarpNode.strokeWidth = if (isSelected) 2 else 1
+
+            // 副标题：同时给出「节点↔本机」握手延迟与「隧道内 Google」延迟
             val parts = buildList {
-                if (item.googleRttMs > 0) add("Google ${item.googleRttMs} ms")
+                add("UDP ${item.port}")
                 if (item.custom) add("自定义固定")
+                if (item.googleRttMs in 1L..9998L) {
+                    add("Google ${item.googleRttMs} ms")
+                } else if (item.hasRtt) {
+                    add("Google 未测")
+                }
                 when {
                     isSelected && autoLowest -> add("自动首选")
                     isSelected -> add("已选中")
                 }
             }
-            if (parts.isEmpty()) {
-                holder.binding.tvNodeSubtitle.visibility = View.GONE
-            } else {
-                holder.binding.tvNodeSubtitle.visibility = View.VISIBLE
-                holder.binding.tvNodeSubtitle.text = parts.joinToString(" · ")
-            }
-
+            holder.binding.tvNodeSubtitle.visibility = View.VISIBLE
+            holder.binding.tvNodeSubtitle.text = parts.joinToString(" · ")
             holder.binding.cardWarpNode.setOnClickListener { onClick(item) }
             holder.binding.btnNodeMenu.setOnClickListener { onMenu(item) }
         }

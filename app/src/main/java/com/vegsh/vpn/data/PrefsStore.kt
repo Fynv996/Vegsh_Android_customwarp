@@ -164,8 +164,15 @@ class PrefsStore(context: Context) {
     fun setGoogleConnectivityCheckEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_GOOGLE_CONNECTIVITY_CHECK, enabled).apply()
     }
-
     fun isAutoLowestWarp(): Boolean = prefs.getBoolean(KEY_AUTO_LOWEST_WARP, true)
+
+    /** WARP 页顶部控制区是否处于收起状态（默认展开）。 */
+    fun isWarpControlCollapsed(): Boolean =
+        prefs.getBoolean(KEY_WARP_CONTROL_COLLAPSED, false)
+
+    fun setWarpControlCollapsed(collapsed: Boolean) {
+        prefs.edit().putBoolean(KEY_WARP_CONTROL_COLLAPSED, collapsed).apply()
+    }
 
     fun setAutoLowestWarp(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_AUTO_LOWEST_WARP, enabled).apply()
@@ -324,6 +331,7 @@ class PrefsStore(context: Context) {
         private const val KEY_WARP_SCAN_SCOPE = "warp_scan_scope"
         private const val KEY_GOOGLE_CONNECTIVITY_CHECK = "google_connectivity_check_enabled"
         private const val KEY_AUTO_LOWEST_WARP = "auto_lowest_warp"
+        private const val KEY_WARP_CONTROL_COLLAPSED = "warp_control_collapsed"
         private const val KEY_MANUAL_WARP_NODE = "manual_warp_node"
         private const val KEY_PROXY_MODE = "proxy_mode"
         private const val KEY_SELECTED_VPNGATE = "selected_vpngate"

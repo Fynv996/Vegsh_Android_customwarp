@@ -64,6 +64,7 @@ object NativeVpnCore {
     external fun startWarpWebProxy(requestJson: String): String
     external fun stopWarpWebProxy()
     external fun probeWarpGoogle204(requestJson: String): String
+    external fun probeWarpHandshake(requestJson: String): String
     external fun registerMasqueAccount(): String
     external fun probeMasqueGoogle204(requestJson: String): String
     external fun startMasque(tunFd: Int, cfgJson: String): String
@@ -252,6 +253,20 @@ object NativeVpnCore {
                 ?: WarpGoogleProbeResponse(ok = false, rttMs = -1L, error = "内核返回空响应")
         } catch (t: Throwable) {
             WarpGoogleProbeResponse(ok = false, rttMs = -1L, error = t.message ?: "Google 连通性检测异常")
+        }
+    }
+
+    /** 只测节点与手机之间的 WireGuard 握手延迟（不建隧道，不依赖隧道连通性）。 */
+    fun probeWarpHandshakeParsed(req: WarpHandshakeProbeRequest): WarpHandshakeProbeResponse {
+        if (!loaded) {
+            return WarpHandshakeProbeResponse(ok = false, rttMs = -1L, error = "内置 VPN 内核未加载")
+        }
+        return try {
+            val raw = probeWarpHandshake(gson.toJson(req))
+            gson.fromJson(raw, WarpHandshakeProbeResponse::class.java)
+                ?: WarpHandshakeProbeResponse(ok = false, rttMs = -1L, error = "内核返回空响应")
+        } catch (t: Throwable) {
+            WarpHandshakeProbeResponse(ok = false, rttMs = -1L, error = t.message ?: "握手延迟检测异常")
         }
     }
 

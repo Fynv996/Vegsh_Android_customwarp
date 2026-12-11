@@ -24,6 +24,7 @@ extern char* VegshAttachTunToProton(int tunFd, char* req);
 extern char* VegshStartWarpWebProxy(char* req);
 extern void VegshStopWarpWebProxy(void);
 extern char* VegshProbeWarpGoogle204(char* req);
+extern char* VegshProbeWarpHandshake(char* req);
 extern char* VegshRegisterMasqueAccount(void);
 extern char* VegshProbeMasqueGoogle204(char* req);
 extern char* VegshStartMasque(int tunFd, char* cfg);
@@ -203,6 +204,15 @@ Java_com_vegsh_vpn_core_NativeVpnCore_probeWarpGoogle204(JNIEnv* env, jobject th
     (void)thiz;
     const char* req = (*env)->GetStringUTFChars(env, reqJson, NULL);
     char* res = VegshProbeWarpGoogle204((char*)req);
+    (*env)->ReleaseStringUTFChars(env, reqJson, req);
+    return cstr_to_jstring_and_free(env, res);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_vegsh_vpn_core_NativeVpnCore_probeWarpHandshake(JNIEnv* env, jobject thiz, jstring reqJson) {
+    (void)thiz;
+    const char* req = (*env)->GetStringUTFChars(env, reqJson, NULL);
+    char* res = VegshProbeWarpHandshake((char*)req);
     (*env)->ReleaseStringUTFChars(env, reqJson, req);
     return cstr_to_jstring_and_free(env, res);
 }

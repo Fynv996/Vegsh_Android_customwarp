@@ -155,6 +155,12 @@ func VegshProbeWarpGoogle204(reqCStr *C.char) *C.char {
 	return C.CString(ProbeWarpGoogle204(req))
 }
 
+//export VegshProbeWarpHandshake
+func VegshProbeWarpHandshake(reqCStr *C.char) *C.char {
+	req := C.GoString(reqCStr)
+	return C.CString(ProbeWarpHandshake(req))
+}
+
 //export VegshRegisterMasqueAccount
 func VegshRegisterMasqueAccount() *C.char {
 	return C.CString(RegisterMasqueAccountJSON())

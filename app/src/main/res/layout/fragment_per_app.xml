@@ -58,6 +58,15 @@
                     android:text="全局代理（所有应用含系统应用走VPN）"
                     android:textColor="@color/text_primary"
                     android:textSize="12.5sp" />
+
+                <com.google.android.material.radiobutton.MaterialRadioButton
+                    android:id="@+id/rbSplitCnForeign"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="智能分流（国内直连 / 国外走节点）"
+                    android:textColor="@color/accent_secondary"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold" />
             </RadioGroup>
 
             <com.google.android.material.textfield.TextInputLayout

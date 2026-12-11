@@ -326,6 +326,29 @@ data class WarpGoogleProbeResponse(
     val error: String = ""
 )
 
+/**
+ * 只测「节点 <-> 本机」这一跳的 WireGuard 握手延迟。
+ * 不建立隧道、不发业务流量，已连接状态下也可安全使用。
+ */
+data class WarpHandshakeProbeRequest(
+    val privateKey: String,
+    val peerPublicKey: String,
+    /** 裸 IP（IPv6 不要带方括号） */
+    val endpoint: String,
+    val port: Int = 2408,
+    val reserved: List<Int> = emptyList(),
+    val timeoutMs: Int = 3000,
+    val attempts: Int = 3
+)
+
+data class WarpHandshakeProbeResponse(
+    val ok: Boolean = false,
+    val rttMs: Long = -1L,
+    val bestRttMs: Long = -1L,
+    val samples: Int = 0,
+    val error: String = ""
+)
+
 data class ChainProtonRequest(
     val warpConfig: WireGuardNativeConfig,
     val useMasque: Boolean = false,
@@ -438,6 +461,12 @@ enum class PerAppMode(val title: String, val subtitle: String) {
     GLOBAL_ALL(
         "全局代理（所有应用含系统应用走VPN）",
         "设备上全部应用与系统服务均通过 VPN 代理"
+    ),
+
+    /** 所有应用都走 VPN，但按目标 IP 分流：国内直连、国外走节点。 */
+    SPLIT_CN_FOREIGN(
+        "智能分流（所有应用，国内直连 / 国外走节点）",
+        "所有应用都走 VPN 接口，但只把「国外 IP」的流量送入隧道；访问国内网站时直接使用本机网络，速度更快也更省流量"
     )
 }
 
