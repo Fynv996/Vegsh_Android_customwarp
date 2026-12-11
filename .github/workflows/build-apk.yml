@@ -46,19 +46,27 @@ jobs:
           cd core && ./build_android_libs.sh
           ls -lh ../app/src/main/jniLibs/*/libvegshcore.so
 
-      - name: 生成签名库（使 AGP 自动签名 release）
+      - name: 还原固定签名库（保证每次签名一致，可覆盖安装）
+        env:
+          KEYSTORE_B64: ${{ secrets.VEGSH_KEYSTORE_B64 }}
         run: |
-          # app/build.gradle.kts 判定 rootProject.file("vegsh-release.jks").exists()，
-          # 密码与别名写死在 gradle 配置里，保持一致即可让 release 自动签名。
-          keytool -genkeypair -v \
-            -keystore vegsh-release.jks \
-            -storetype JKS \
-            -alias vegsh \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass vegsh_release_store_2026 \
-            -keypass vegsh_release_store_2026 \
-            -dname "CN=Vegsh,OU=Dev,O=Vegsh,L=NA,ST=NA,C=CN"
+          # 关键：签名必须每次都一样，否则覆盖安装会报 INSTALL_FAILED_UPDATE_INCOMPATIBLE。
+          # 早期用 keytool 现场生成，每次都是新密钥 → 每次签名指纹都不同 → 只能卸载重装。
+          # 现在改为从仓库 Secret 还原固定的 keystore。
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::缺少 Secret VEGSH_KEYSTORE_B64，无法还原固定签名库"
+            echo "签名库不存在会导致 release 未签名或签名不一致，直接失败以免产出无法覆盖安装的包"
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > vegsh-release.jks
           ls -l vegsh-release.jks
+          # 校验 keystore 可用且别名正确
+          keytool -list -keystore vegsh-release.jks \
+            -storepass vegsh_release_store_2026 -alias vegsh 2>&1 | head -20
+          # 打印证书指纹，便于确认每次构建都是同一把密钥
+          echo "=== 签名证书 SHA-256 指纹 ==="
+          keytool -list -v -keystore vegsh-release.jks \
+            -storepass vegsh_release_store_2026 -alias vegsh | grep -i 'SHA256:'
 
       - name: 生成 Gradle Wrapper（项目未自带）
         run: |
@@ -85,8 +93,25 @@ jobs:
           mkdir -p out
           cp "$SRC" out/vegsh-customwarp.apk
           ls -lh out/
+
           BT="$ANDROID_SDK_ROOT/build-tools/34.0.0"
-          "$BT/apksigner" verify --print-certs out/vegsh-customwarp.apk || echo "签名校验未通过（可能仍是 unsigned）"
+          echo "=== 产物签名证书 ==="
+          "$BT/apksigner" verify --print-certs out/vegsh-customwarp.apk
+
+          # 硬校验：产物签名指纹必须与固定 keystore 完全一致，
+          # 否则说明这次打出来的包无法覆盖安装，直接在 CI 阶段失败。
+          APK_SHA=$("$BT/apksigner" verify --print-certs out/vegsh-customwarp.apk \
+            | grep -i 'certificate SHA-256 digest' | head -1 | awk '{print $NF}')
+          KS_SHA=$(keytool -list -v -keystore vegsh-release.jks \
+            -storepass vegsh_release_store_2026 -alias vegsh \
+            | grep -i 'SHA256:' | head -1 | awk '{print $NF}')
+          echo "APK 签名 SHA-256 : $APK_SHA"
+          echo "固定密钥 SHA-256 : $KS_SHA"
+          if [ "$APK_SHA" != "$KS_SHA" ]; then
+            echo "::error::APK 签名与固定 keystore 不一致，该包无法覆盖安装"
+            exit 1
+          fi
+          echo "签名一致，可覆盖安装"
 
       - name: 上传 APK
         uses: actions/upload-artifact@v4
