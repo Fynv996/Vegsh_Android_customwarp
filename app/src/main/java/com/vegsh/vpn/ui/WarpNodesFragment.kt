@@ -801,28 +801,42 @@ class WarpNodesFragment : Fragment() {
             }
         }
 
-        /** 固定节点卡片：双列网格里的一格，只显示名称 + 延迟，小字只显示 Google 延迟。 */
+        /** 固定节点卡片：双列网格里的一格，结构与 v1.4.0 一致——名字 + 8.x 徽标 / 小字 / 延迟。 */
         private fun bindPinned(holder: VHPinned, item: WarpEndpoint) {
             val b = holder.binding
-            // 名称：有备注名就显示备注名，否则显示地址
-            b.tvEndpointPinned.text = if (item.noteText.isNotBlank()) item.noteText else item.address
-            b.tvRttPinned.text = "${item.rttMs} ms"
+
+            // 名称优先级：备注名 > 地区 > IP
+            b.tvNodeName.text = when {
+                item.custom && item.noteText.isNotBlank() -> item.noteText
+                item.regionDisplay.isNotBlank() -> item.regionDisplay
+                else -> item.ip
+            }
+
+            b.tvRtt.text = "${item.rttMs} ms"
+
+            if (item.is8x) {
+                b.tv8xBadge.visibility = View.VISIBLE
+                b.tv8xBadge.text = "8.x"
+            } else if (item.isIPv6) {
+                b.tv8xBadge.visibility = View.VISIBLE
+                b.tv8xBadge.text = "IPv6"
+            } else {
+                b.tv8xBadge.visibility = View.GONE
+            }
 
             val rttColorAttr = when {
                 item.rttMs <= 80 -> R.attr.c_accent_primary
                 item.rttMs <= 180 -> R.attr.c_accent_amber
                 else -> R.attr.c_accent_danger
             }
-            b.tvRttPinned.setTextColor(MaterialColors.getColor(holder.itemView, rttColorAttr))
+            b.tvRtt.setTextColor(MaterialColors.getColor(holder.itemView, rttColorAttr))
 
-            b.tv8xBadgePinned.visibility = if (item.is8x) View.VISIBLE else View.GONE
-            b.tv8xBadgePinned.text = "8.x"
-
+            // 小字行：固定节点只显示 Google 延迟，不显示「自动首选 / 已选中」
             if (item.googleRttMs > 0) {
-                b.tvGoogleRtt.visibility = View.VISIBLE
-                b.tvGoogleRtt.text = "Google ${item.googleRttMs} ms"
+                b.tvNodeSubtitle.visibility = View.VISIBLE
+                b.tvNodeSubtitle.text = "Google ${item.googleRttMs} ms"
             } else {
-                b.tvGoogleRtt.visibility = View.GONE
+                b.tvNodeSubtitle.visibility = View.GONE
             }
 
             val isLowest = lowestIp != null && item.ip == lowestIp
