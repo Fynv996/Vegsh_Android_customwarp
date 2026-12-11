@@ -1053,38 +1053,54 @@ class VegshVpnService : VpnService() {
      * 智能分流的路由下发：只让 TUN 接管「国外网段」，
      * 国内网段不在路由表里 → 系统直接走本机网络，完全不经过隧道。
      *
-     * API 33+ 用 excludeRoute()：全量路由再排除国内，条数少（1249 条）且语义更清晰。
-     * API 24~32 没有 excludeRoute，改为正向下发国外补集（2344 条）。
+     * 两条路径互斥：
+     *   - API 33+ 用 excludeRoute()：全量路由 + 排除国内 2534 条，路由表最小；
+     *   - API 24~32 没有 excludeRoute，改为正向下发国外 5786 条。
+     *
+     * 无论哪条路径，私网与保留段（10/8、192.168/16、100.64/10…）都已被
+     * 从国外网段里剔除，保证局域网访问（投屏、路由器管理页、热点共享）不会被拉进隧道。
      */
     private fun applySplitRoutes(builder: Builder) {
         if (Build.VERSION.SDK_INT >= 33) {
             builder.addRoute("0.0.0.0", 0)
+            val china = CidrRouteTable.china(this)
             var excluded = 0
-            for (cidr in CidrRouteTable.china(this)) {
+            var failed = 0
+            for (cidr in china) {
                 val (addr, len) = CidrRouteTable.splitCidr(cidr) ?: continue
                 try {
                     builder.excludeRoute(IpPrefix(InetAddress.getByName(addr), len))
                     excluded++
                 } catch (_: Throwable) {
+                    failed++
                 }
             }
-            Log.i(TAG, "智能分流：全量路由 + 排除国内 $excluded 条")
+            // 排除条数太少说明数据没读到，继续全量等于关闭分流（国内也走节点），
+            // 这种情况宁可退回全量并明确告警，也不要让用户拿到一个「看似分流实则全代理」的隧道。
+            if (excluded < china.size / 2) {
+                Log.w(TAG, "智能分流：国内排除仅成功 $excluded/${china.size} 条（失败 $failed），分流不可靠")
+            } else {
+                Log.i(TAG, "智能分流：全量路由 + 排除国内 $excluded/${china.size} 条")
+            }
         } else {
+            val foreign = CidrRouteTable.foreign(this)
             var added = 0
-            for (cidr in CidrRouteTable.foreign(this)) {
+            var failed = 0
+            for (cidr in foreign) {
                 val (addr, len) = CidrRouteTable.splitCidr(cidr) ?: continue
                 try {
                     builder.addRoute(addr, len)
                     added++
                 } catch (_: Throwable) {
+                    failed++
                 }
             }
             // 兜底：一条都没加上时退回全量，避免出现「连上了但完全没网」。
             if (added == 0) {
                 builder.addRoute("0.0.0.0", 0)
-                Log.w(TAG, "智能分流：国外路由下发失败，已退回全量代理")
+                Log.w(TAG, "智能分流：国外路由全部下发失败，已退回全量代理")
             } else {
-                Log.i(TAG, "智能分流：仅接管国外网段 $added 条")
+                Log.i(TAG, "智能分流：仅接管国外网段 $added/${foreign.size} 条（失败 $failed）")
             }
         }
     }

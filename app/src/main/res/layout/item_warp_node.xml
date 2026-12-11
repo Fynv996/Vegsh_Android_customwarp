@@ -1,15 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  仿 FlClash 的节点卡片：
+  整行是一张卡片，卡片内部横向并排 2 个节点格，每格竖排 3 行
+  「名称 / 协议 / 延迟」，与参考图一致。
+  选中格左侧显示高亮竖条 viewSelectedBar。
+-->
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/cardWarpNode"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginBottom="8dp"
-    android:clickable="true"
-    android:focusable="true"
-    app:cardBackgroundColor="@color/bg_surface"
+    app:cardBackgroundColor="@color/warp_card_bg"
     app:cardCornerRadius="14dp"
-    app:strokeColor="@color/stroke_subtle"
+    app:strokeColor="@color/warp_card_stroke"
     app:strokeWidth="1dp">
 
     <LinearLayout
@@ -17,153 +21,160 @@
         android:layout_height="wrap_content"
         android:orientation="horizontal">
 
-        <!-- 选中竖条：仿 FlClash ProxyCard 的左侧高亮条 -->
-        <View
-            android:id="@+id/viewSelectedBar"
-            android:layout_width="4dp"
-            android:layout_height="match_parent"
-            android:background="@color/accent_primary"
-            android:visibility="invisible" />
-
+        <!-- ===== 左格 ===== -->
         <LinearLayout
+            android:id="@+id/cellLeft"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
             android:layout_weight="1"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="12dp"
-            android:paddingTop="12dp"
-            android:paddingEnd="8dp"
-            android:paddingBottom="12dp">
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:orientation="horizontal">
 
-            <!-- 左：名称 / 副标题 -->
+            <View
+                android:id="@+id/viewSelectedBar"
+                android:layout_width="3dp"
+                android:layout_height="match_parent"
+                android:background="@color/accent_primary"
+                android:visibility="invisible" />
+
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:orientation="vertical">
+                android:orientation="vertical"
+                android:paddingStart="11dp"
+                android:paddingTop="13dp"
+                android:paddingEnd="9dp"
+                android:paddingBottom="13dp">
 
-                <LinearLayout
+                <TextView
+                    android:id="@+id/tvNodeName"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="8.35.211.10"
+                    android:textColor="@color/warp_title"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
 
-                    <TextView
-                        android:id="@+id/tvEndpoint"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:ellipsize="end"
-                        android:fontFamily="monospace"
-                        android:maxLines="1"
-                        android:text="8.35.211.10"
-                        android:textColor="@color/text_primary"
-                        android:textSize="14.5sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tv8xBadge"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:background="@color/badge_blue_bg"
-                        android:paddingHorizontal="5dp"
-                        android:paddingVertical="1dp"
-                        android:text="8.x"
-                        android:textColor="@color/accent_secondary"
-                        android:textSize="9.5sp"
-                        android:textStyle="bold"
-                        android:visibility="gone" />
-
-                    <TextView
-                        android:id="@+id/tvCustomBadge"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="5dp"
-                        android:background="@color/badge_green_bg"
-                        android:paddingHorizontal="5dp"
-                        android:paddingVertical="1dp"
-                        android:text="固定"
-                        android:textColor="@color/accent_primary"
-                        android:textSize="9.5sp"
-                        android:textStyle="bold"
-                        android:visibility="gone" />
-
-                    <TextView
-                        android:id="@+id/tvLowestBadge"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="5dp"
-                        android:background="@drawable/bg_badge_pill"
-                        android:paddingHorizontal="5dp"
-                        android:paddingVertical="1dp"
-                        android:text="最优"
-                        android:textColor="@color/accent_primary"
-                        android:textSize="9.5sp"
-                        android:textStyle="bold"
-                        android:visibility="gone" />
-                </LinearLayout>
-
-                <LinearLayout
+                <TextView
+                    android:id="@+id/tvProtocol"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:layout_marginTop="3dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="WireGuard"
+                    android:textColor="@color/warp_subtitle"
+                    android:textSize="11sp" />
 
-                    <!-- 地区徽标（FlClash 风格：小色块 + 文字） -->
-                    <TextView
-                        android:id="@+id/tvRegionBadge"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:background="@color/badge_rose_bg"
-                        android:paddingHorizontal="6dp"
-                        android:paddingVertical="1dp"
-                        android:text="SIN"
-                        android:textColor="@color/accent_jp"
-                        android:textSize="9.5sp"
-                        android:textStyle="bold"
-                        android:visibility="gone" />
-
-                    <TextView
-                        android:id="@+id/tvNodeSubtitle"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:layout_weight="1"
-                        android:ellipsize="end"
-                        android:maxLines="1"
-                        android:text="WireGuard UDP · 2408"
-                        android:textColor="@color/text_muted"
-                        android:textSize="11sp" />
-                </LinearLayout>
+                <TextView
+                    android:id="@+id/tvRtt"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="7dp"
+                    android:text="-- ms"
+                    android:textColor="@color/accent_primary"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
             </LinearLayout>
 
-            <!-- 右：延迟徽标（档位配色，仿 FlClash） -->
-            <TextView
-                android:id="@+id/tvRtt"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:background="@drawable/bg_badge_pill"
-                android:fontFamily="monospace"
-                android:gravity="center"
-                android:minWidth="54dp"
-                android:paddingHorizontal="8dp"
-                android:paddingVertical="4dp"
-                android:text="12 ms"
-                android:textColor="@color/accent_primary"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
             <ImageButton
-                android:id="@+id/btnNodeMenu"
-                android:layout_width="30dp"
-                android:layout_height="30dp"
-                android:layout_marginStart="2dp"
+                android:id="@+id/btnLeftMenu"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:layout_gravity="top"
+                android:layout_marginTop="9dp"
+                android:layout_marginEnd="3dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="节点操作"
-                android:padding="6dp"
+                android:padding="5dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_more_vert"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- 两格之间的细分割线 -->
+        <View
+            android:id="@+id/viewCellDivider"
+            android:layout_width="1dp"
+            android:layout_height="match_parent"
+            android:background="@color/warp_card_stroke" />
+
+        <!-- ===== 右格 ===== -->
+        <LinearLayout
+            android:id="@+id/cellRight"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:orientation="horizontal">
+
+            <View
+                android:id="@+id/viewSelectedBarRight"
+                android:layout_width="3dp"
+                android:layout_height="match_parent"
+                android:background="@color/accent_primary"
+                android:visibility="invisible" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:paddingStart="11dp"
+                android:paddingTop="13dp"
+                android:paddingEnd="9dp"
+                android:paddingBottom="13dp">
+
+                <TextView
+                    android:id="@+id/tvNodeNameRight"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="8.39.125.12"
+                    android:textColor="@color/warp_title"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvProtocolRight"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="WireGuard"
+                    android:textColor="@color/warp_subtitle"
+                    android:textSize="11sp" />
+
+                <TextView
+                    android:id="@+id/tvRttRight"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="7dp"
+                    android:text="-- ms"
+                    android:textColor="@color/accent_primary"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <ImageButton
+                android:id="@+id/btnRightMenu"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:layout_gravity="top"
+                android:layout_marginTop="9dp"
+                android:layout_marginEnd="3dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="节点操作"
+                android:padding="5dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_more_vert"
                 android:visibility="gone" />

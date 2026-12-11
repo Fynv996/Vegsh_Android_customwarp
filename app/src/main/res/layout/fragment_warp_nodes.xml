@@ -3,6 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="@color/warp_page_bg"
     android:orientation="vertical"
     android:padding="14dp">
 
@@ -19,7 +20,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="WARP 节点"
-            android:textColor="@color/text_primary"
+            android:textColor="@color/warp_title"
             android:textSize="15sp"
             android:textStyle="bold" />
 
@@ -50,9 +51,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            app:cardBackgroundColor="@color/bg_surface"
+            app:cardBackgroundColor="@color/warp_card_bg"
             app:cardCornerRadius="16dp"
-            app:strokeColor="@color/stroke_subtle"
+            app:strokeColor="@color/warp_card_stroke"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -72,7 +73,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:text="连接时自动选择最低延迟节点"
-                        android:textColor="@color/text_primary"
+                        android:textColor="@color/warp_title"
                         android:textSize="14sp"
                         android:textStyle="bold" />
 
@@ -250,7 +251,7 @@
         android:layout_marginTop="8dp"
         android:layout_marginBottom="6dp"
         android:text=""
-        android:textColor="@color/text_muted"
+        android:textColor="@color/warp_subtitle"
         android:textSize="11sp" />
 
     <FrameLayout
@@ -271,7 +272,7 @@
             android:gravity="center"
             android:lineSpacingExtra="4dp"
             android:text=""
-            android:textColor="@color/text_muted"
+            android:textColor="@color/warp_subtitle"
             android:textSize="12sp"
             android:visibility="gone" />
     </FrameLayout>

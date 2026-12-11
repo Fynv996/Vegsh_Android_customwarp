@@ -6,59 +6,71 @@ import android.util.Log
 /**
  * 分流用的 CIDR 数据源。
  *
- * 数据来自 misakaio/chnroutes2 的聚合结果，并把国内网段统一粗化到 /16
- * （多的地址方向是「多判为国内」＝更保守，不会把国内站点误送进代理）。
+ * 数据来自 misakaio/chnroutes2，国内网段粗化到 /20 后再取精确补集：
+ *   - 国内 2534 条，覆盖 2.87 亿个 IP（原始 3859 条覆盖 2.82 亿，几乎没有损失）
+ *   - 国外 5786 条，并且已把私网/保留段（10/8、192.168/16、100.64/10 等）
+ *     从国外网段里剔除，保证这些地址永远走本机直连
+ *
+ * 相比旧版（/16 粗化 + 手写补集算法）修正了两个真实缺陷：
+ *   1. 旧版把国内网段一律扩到 /16，多判了 4800 万个地址为国内 —— 这些地址
+ *      本该走节点却直连了，表现为「部分境外网站打不开/必须挂梯子才行」。
+ *   2. 旧版补集算法不完整，国外只覆盖 92% 的地址空间（漏约 3.3 亿个 IP），
+ *      且与国内网段存在重叠。低版本 Android 正向下发这条路由表时，
+ *      落在这 8% 里的境外地址根本不会进隧道。
  *
  * 分流实现走 VpnService.Builder 的路由表，而不是在 Go 数据面做 socket 级绕过：
  *   - TUN 只接管「国外网段」→ 国内流量根本不进隧道，天然走本机网络；
  *   - 因此不需要 protect()/SO_MARK，也不存在「直连又被 TUN 抓回去」的死循环。
  *
- * API 33+ 有 excludeRoute()，可以直接「全量路由 + 排除国内」，路由条数只要 1249；
- * 低版本用「正向下发国外网段」，2344 条。两者互斥。
+ * API 33+ 有 excludeRoute()，可以「全量路由 + 排除国内」，下发 2534 条；
+ * 低版本用「正向下发国外网段」，下发 5786 条。两者互斥。
  */
 object CidrRouteTable {
 
     private const val TAG = "CidrRouteTable"
 
-    /** 国内网段（/16 粗化后 1249 条） */
-    private val chinaCache = ArrayList<String>(1300)
-
-    /** 国外网段（0.0.0.0/0 减去国内后的补集，2344 条） */
-    private val foreignCache = ArrayList<String>(2400)
-
     private const val CHINA_ASSET = "china_cidr.txt"
     private const val FOREIGN_ASSET = "foreign_cidr.txt"
 
+    /** 国内网段（/20 粗化后 2534 条） */
+    @Volatile
+    private var chinaCache: List<String>? = null
+
+    /** 国外网段（精确补集，已剔除私网与保留段，共 5786 条） */
+    @Volatile
+    private var foreignCache: List<String>? = null
+
     @Synchronized
     fun china(context: Context): List<String> {
-        if (chinaCache.isEmpty()) {
-            chinaCache.addAll(load(context, CHINA_ASSET))
-        }
-        return chinaCache
+        chinaCache?.let { return it }
+        val loaded = load(context, CHINA_ASSET)
+        chinaCache = loaded
+        return loaded
     }
 
     @Synchronized
     fun foreign(context: Context): List<String> {
-        if (foreignCache.isEmpty()) {
-            foreignCache.addAll(load(context, FOREIGN_ASSET))
-        }
-        return foreignCache
+        foreignCache?.let { return it }
+        val loaded = load(context, FOREIGN_ASSET)
+        foreignCache = loaded
+        return loaded
     }
 
     private fun load(context: Context, name: String): List<String> {
-        val out = ArrayList<String>(2600)
+        val out = ArrayList<String>(6200)
         try {
             context.assets.open(name).bufferedReader().useLines { lines ->
                 lines.forEach { raw ->
                     val line = raw.trim()
-                    if (line.isNotEmpty() && !line.startsWith("#")) {
-                        out.add(line)
-                    }
+                    if (line.isEmpty() || line.startsWith("#")) return@forEach
+                    // 只收合法条目，脏数据会让 establish() 整体抛异常
+                    if (splitCidr(line) != null) out.add(line)
                 }
             }
         } catch (t: Throwable) {
             Log.w(TAG, "读取分流数据失败: $name", t)
         }
+        Log.i(TAG, "分流数据 $name 载入 ${out.size} 条")
         return out
     }
 
@@ -76,6 +88,8 @@ object CidrRouteTable {
             val v = p.toIntOrNull() ?: return null
             if (v !in 0..255) return null
         }
-        return addr to len
+        // 规范化：去掉前导零，避免个别 ROM 的解析器把 "010" 当成八进制
+        val normalized = parts.joinToString(".") { it.toInt().toString() }
+        return normalized to len
     }
 }

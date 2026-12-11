@@ -17,6 +17,13 @@
     <color name="text_muted">#64748B</color>
 
     <color name="chip_bg">#1E293B</color>
+    <!-- WARP 节点页专用的中性暗色板：与 FlClash 参考图一致（页面 #151314 / 卡片 #1D1B1C）。
+         只作用于 WARP 节点页，不改全局主题，避免影响其它页面。 -->
+    <color name="warp_page_bg">#151314</color>
+    <color name="warp_card_bg">#1D1B1C</color>
+    <color name="warp_card_stroke">#2A2728</color>
+    <color name="warp_title">#F2EDED</color>
+    <color name="warp_subtitle">#8A8283</color>
     <color name="badge_green_bg">#123B31</color>
     <color name="badge_blue_bg">#122D46</color>
     <color name="badge_rose_bg">#3E1A2B</color>

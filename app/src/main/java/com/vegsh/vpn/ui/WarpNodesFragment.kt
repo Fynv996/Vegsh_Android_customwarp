@@ -682,84 +682,86 @@ class WarpNodesFragment : Fragment() {
             return VH(b)
         }
 
+        /** 每张卡片横向并排 2 个节点格，所以行数是节点数的向上取整。 */
+        override fun getItemCount(): Int = (items.size + 1) / 2
+
         override fun onBindViewHolder(holder: VH, position: Int) {
-            val item = items[position]
+            val left = items.getOrNull(position * 2)
+            val right = items.getOrNull(position * 2 + 1)
+            bindCell(holder, left, leftSide = true)
+            if (right != null) {
+                holder.binding.cellRight.visibility = View.VISIBLE
+                holder.binding.viewCellDivider.visibility = View.VISIBLE
+                bindCell(holder, right, leftSide = false)
+            } else {
+                // 用 INVISIBLE 而不是 GONE：保持左格仍是半宽，避免最后一个单数节点被拉宽变形
+                holder.binding.cellRight.visibility = View.INVISIBLE
+                holder.binding.viewCellDivider.visibility = View.INVISIBLE
+                bindCell(holder, null, leftSide = false)
+            }
+        }
+
+        /**
+         * 绑定单个节点格：三行「名称 / 协议·端口 / 延迟」，与 FlClash 参考图一致。
+         * 选中态由左侧竖条表示，不再改整卡描边（整卡描边会同时影响相邻格，语义混乱）。
+         */
+        private fun bindCell(holder: VH, item: WarpEndpoint?, leftSide: Boolean) {
+            val b = holder.binding
             val ctx = holder.itemView.context
-            holder.binding.tvEndpoint.text = item.ip
-            if (item.rttMs in 1L..9998L) {
-                holder.binding.tvRtt.text = "${item.rttMs} ms"
-            } else {
-                holder.binding.tvRtt.text = "未测"
+            val cell = if (leftSide) b.cellLeft else b.cellRight
+            val name = if (leftSide) b.tvNodeName else b.tvNodeNameRight
+            val proto = if (leftSide) b.tvProtocol else b.tvProtocolRight
+            val rtt = if (leftSide) b.tvRtt else b.tvRttRight
+            val bar = if (leftSide) b.viewSelectedBar else b.viewSelectedBarRight
+            val menu = if (leftSide) b.btnLeftMenu else b.btnRightMenu
+
+            if (item == null) {
+                name.text = ""
+                proto.text = ""
+                rtt.text = ""
+                bar.visibility = View.INVISIBLE
+                menu.visibility = View.INVISIBLE
+                cell.setOnClickListener(null)
+                cell.isClickable = false
+                return
             }
-            val isLowest = lowestIp != null && item.ip == lowestIp
-            holder.binding.tvLowestBadge.visibility = if (isLowest) View.VISIBLE else View.GONE
-            holder.binding.tvCustomBadge.visibility = if (item.custom) View.VISIBLE else View.GONE
-            holder.binding.btnNodeMenu.visibility = View.VISIBLE
-            if (item.is8x) {
-                holder.binding.tv8xBadge.visibility = View.VISIBLE
-                holder.binding.tv8xBadge.text = "8.x"
-            } else if (item.isIPv6) {
-                holder.binding.tv8xBadge.visibility = View.VISIBLE
-                holder.binding.tv8xBadge.text = "IPv6"
-            } else {
-                holder.binding.tv8xBadge.visibility = View.GONE
+            cell.isClickable = true
+
+            // 主标题：备注名 > 地区 > IP。WARP 节点最常见的标识就是 IP，
+            // 有地区/备注信息时优先显示更易读的名字（与参考图「节点名」的层次一致）。
+            name.text = when {
+                item.custom && item.noteText.isNotBlank() -> item.noteText
+                item.regionDisplay.isNotBlank() -> item.regionDisplay
+                else -> item.ip
             }
-            if (item.custom && item.noteText.isNotBlank()) {
-                holder.binding.tvRegionBadge.visibility = View.VISIBLE
-                holder.binding.tvRegionBadge.text = item.noteText
-            } else {
-                val regionText = item.regionDisplay
-                if (regionText.isNotBlank()) {
-                    holder.binding.tvRegionBadge.visibility = View.VISIBLE
-                    holder.binding.tvRegionBadge.text = regionText
-                } else {
-                    holder.binding.tvRegionBadge.visibility = View.GONE
-                }
+            // 副标题：协议 + 端口，对应参考图里的「Vless」位置
+            proto.text = buildString {
+                append("WireGuard · ")
+                append(item.port)
+                if (item.custom) append(" · 固定")
             }
-            // 延迟档位配色：<=80 绿 / <=180 琥珀 / 其余红 / 未测灰（仿 FlClash 的延迟徽标）
+            // 第三行：延迟，对应参考图的「155 ms」
+            val hasRtt = item.hasRtt
+            rtt.text = if (hasRtt) "${item.rttMs} ms" else "-- ms"
             val rttColor = when {
-                item.rttMs !in 1L..9998L -> R.color.text_muted
+                !hasRtt -> R.color.text_muted
                 item.rttMs <= 80 -> R.color.accent_primary
                 item.rttMs <= 180 -> R.color.accent_amber
                 else -> R.color.accent_danger
             }
-            holder.binding.tvRtt.setTextColor(ContextCompat.getColor(ctx, rttColor))
+            rtt.setTextColor(ContextCompat.getColor(ctx, rttColor))
 
-            // 选中态：FlClash 用左侧竖条，而非整卡描边
+            val isLowest = lowestIp != null && item.ip == lowestIp
             val isSelected = if (autoLowest) {
                 isLowest
             } else {
                 manualSelected?.ip == item.ip && manualSelected?.port == item.port
             }
-            holder.binding.viewSelectedBar.visibility =
-                if (isSelected) View.VISIBLE else View.INVISIBLE
-            holder.binding.cardWarpNode.strokeColor = ContextCompat.getColor(
-                ctx,
-                if (isSelected) R.color.accent_primary else R.color.stroke_subtle
-            )
-            holder.binding.cardWarpNode.strokeWidth = if (isSelected) 2 else 1
-
-            // 副标题：同时给出「节点↔本机」握手延迟与「隧道内 Google」延迟
-            val parts = buildList {
-                add("UDP ${item.port}")
-                if (item.custom) add("自定义固定")
-                if (item.googleRttMs in 1L..9998L) {
-                    add("Google ${item.googleRttMs} ms")
-                } else if (item.hasRtt) {
-                    add("Google 未测")
-                }
-                when {
-                    isSelected && autoLowest -> add("自动首选")
-                    isSelected -> add("已选中")
-                }
-            }
-            holder.binding.tvNodeSubtitle.visibility = View.VISIBLE
-            holder.binding.tvNodeSubtitle.text = parts.joinToString(" · ")
-            holder.binding.cardWarpNode.setOnClickListener { onClick(item) }
-            holder.binding.btnNodeMenu.setOnClickListener { onMenu(item) }
+            bar.visibility = if (isSelected) View.VISIBLE else View.INVISIBLE
+            menu.visibility = View.VISIBLE
+            menu.setOnClickListener { onMenu(item) }
+            cell.setOnClickListener { onClick(item) }
         }
-
-        override fun getItemCount(): Int = items.size
 
         class VH(val binding: ItemWarpNodeBinding) : RecyclerView.ViewHolder(binding.root)
     }
