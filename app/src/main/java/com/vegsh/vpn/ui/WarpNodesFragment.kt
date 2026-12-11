@@ -735,13 +735,14 @@ class WarpNodesFragment : Fragment() {
             }
 
             // 整卡边框高亮：选中时描边换成强调色并加粗到 2dp，未选中保持 1dp 细边。
+            // strokeWidth 的单位是 px 且类型为 Int，必须自己把 dp 换算成 px 再取整。
             val density = ctx.resources.displayMetrics.density
             b.cardWarpNode.strokeColor =
                 MaterialColors.getColor(
                     holder.itemView,
                     if (isSelected) R.attr.c_accent_primary else R.attr.c_stroke_subtle
                 )
-            b.cardWarpNode.strokeWidth = if (isSelected) 2f * density else 1f * density
+            b.cardWarpNode.strokeWidth = ((if (isSelected) 2f else 1f) * density).toInt().coerceAtLeast(1)
 
             b.btnNodeMenu.visibility = View.VISIBLE
             b.btnNodeMenu.setOnClickListener { onMenu(item) }
