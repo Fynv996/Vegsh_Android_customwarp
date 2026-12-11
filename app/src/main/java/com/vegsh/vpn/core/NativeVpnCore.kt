@@ -21,6 +21,8 @@ import com.vegsh.vpn.data.VpnGateTestRequest
 import com.vegsh.vpn.data.WarpEndpoint
 import com.vegsh.vpn.data.WarpGoogleProbeRequest
 import com.vegsh.vpn.data.WarpGoogleProbeResponse
+import com.vegsh.vpn.data.WarpHandshakeProbeRequest
+import com.vegsh.vpn.data.WarpHandshakeProbeResponse
 import com.vegsh.vpn.data.WarpScanProgress
 import com.vegsh.vpn.data.WarpScanRequest
 import com.vegsh.vpn.data.WarpWebProxyRequest

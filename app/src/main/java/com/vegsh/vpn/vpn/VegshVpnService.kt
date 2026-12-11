@@ -47,6 +47,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicLong
+import java.net.InetAddress
 
 class VegshVpnService : VpnService() {
 
@@ -1062,7 +1063,7 @@ class VegshVpnService : VpnService() {
             for (cidr in CidrRouteTable.china(this)) {
                 val (addr, len) = CidrRouteTable.splitCidr(cidr) ?: continue
                 try {
-                    builder.excludeRoute(IpPrefix(addr, len))
+                    builder.excludeRoute(IpPrefix(InetAddress.getByName(addr), len))
                     excluded++
                 } catch (_: Throwable) {
                 }
