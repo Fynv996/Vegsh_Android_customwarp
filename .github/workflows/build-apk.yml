@@ -1,0 +1,97 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: 安装 Go 1.25
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.25'
+          cache: false
+
+      - name: 安装 Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-34 build-tools;34.0.0 ndk;26.3.11579264'
+
+      - name: 确认 NDK 路径
+        run: |
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          ls "$ANDROID_SDK_ROOT/ndk" || true
+          test -d "$ANDROID_SDK_ROOT/ndk/26.3.11579264" || exit 1
+
+      - name: 编译 Go 内核（libvegshcore.so）
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_SDK_ROOT/ndk/26.3.11579264"
+          test -d "$ANDROID_NDK_HOME" || { echo "NDK 目录不存在: $ANDROID_NDK_HOME"; exit 1; }
+          export PATH="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+          chmod +x core/build_android_libs.sh
+          cd core && ./build_android_libs.sh
+          ls -lh ../app/src/main/jniLibs/*/libvegshcore.so
+
+      - name: 生成签名库（使 AGP 自动签名 release）
+        run: |
+          # app/build.gradle.kts 判定 rootProject.file("vegsh-release.jks").exists()，
+          # 密码与别名写死在 gradle 配置里，保持一致即可让 release 自动签名。
+          keytool -genkeypair -v \
+            -keystore vegsh-release.jks \
+            -storetype JKS \
+            -alias vegsh \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass vegsh_release_store_2026 \
+            -keypass vegsh_release_store_2026 \
+            -dname "CN=Vegsh,OU=Dev,O=Vegsh,L=NA,ST=NA,C=CN"
+          ls -l vegsh-release.jks
+
+      - name: 生成 Gradle Wrapper（项目未自带）
+        run: |
+          gradle wrapper --gradle-version 8.7 --distribution-type bin
+          chmod +x gradlew
+          cat gradle/wrapper/gradle-wrapper.properties
+
+      - name: 编译 Release APK
+        env:
+          # 仓库里 gradle.properties 写死 -Xmx768m，对 AGP 8.4 太小会 OOM，
+          # 这里用环境变量覆盖（优先级高于 gradle.properties）。
+          GRADLE_OPTS: -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+        run: |
+          ./gradlew :app:assembleRelease --no-daemon --stacktrace \
+            -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+
+      - name: 校验并整理产物
+        run: |
+          set -e
+          find app/build/outputs -name '*.apk' -print
+          SRC=$(find app/build/outputs -name '*.apk' ! -name '*unsigned*' | head -1)
+          if [ -z "$SRC" ]; then SRC=$(find app/build/outputs -name '*.apk' | head -1); fi
+          test -n "$SRC" || { echo "没有产出 APK"; exit 1; }
+          mkdir -p out
+          cp "$SRC" out/vegsh-customwarp.apk
+          ls -lh out/
+          BT="$ANDROID_SDK_ROOT/build-tools/34.0.0"
+          "$BT/apksigner" verify --print-certs out/vegsh-customwarp.apk || echo "签名校验未通过（可能仍是 unsigned）"
+
+      - name: 上传 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: vegsh-customwarp-apk
+          path: out/vegsh-customwarp.apk
+          if-no-files-found: error
+          retention-days: 90

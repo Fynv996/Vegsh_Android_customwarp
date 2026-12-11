@@ -1,0 +1,218 @@
+package com.vegsh.vpn.ui
+
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.graphics.drawable.Drawable
+import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.vegsh.vpn.R
+import com.vegsh.vpn.data.AppEntry
+import com.vegsh.vpn.data.PerAppMode
+import com.vegsh.vpn.data.PrefsStore
+import com.vegsh.vpn.databinding.FragmentPerAppBinding
+import com.vegsh.vpn.databinding.ItemAppEntryBinding
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class PerAppFragment : Fragment() {
+
+    private var _binding: FragmentPerAppBinding? = null
+    private val binding get() = _binding!!
+
+    private lateinit var store: PrefsStore
+    private lateinit var adapter: AppListAdapter
+
+    private var allApps: List<AppEntry> = emptyList()
+    private val checkedPackages = mutableSetOf<String>()
+    private var searchQuery: String = ""
+
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View {
+        _binding = FragmentPerAppBinding.inflate(inflater, container, false)
+        return binding.root
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        store = PrefsStore(requireContext())
+        checkedPackages.clear()
+        checkedPackages.addAll(store.getCheckedPackages())
+
+        setupModeRadioGroup()
+
+        adapter = AppListAdapter(requireContext().packageManager) { pkg, checked ->
+            if (checked) checkedPackages.add(pkg) else checkedPackages.remove(pkg)
+            store.setCheckedPackages(checkedPackages)
+            updateCheckedCounter()
+        }
+
+        binding.rvApps.layoutManager = LinearLayoutManager(requireContext())
+        binding.rvApps.adapter = adapter
+
+        binding.etSearchApp.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                searchQuery = s?.toString().orEmpty().trim()
+                applyFilter()
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        binding.cbShowSystemApps.setOnCheckedChangeListener { _, _ -> applyFilter() }
+        binding.cbOnlyChecked.setOnCheckedChangeListener { _, _ -> applyFilter() }
+
+        updateCheckedCounter()
+        loadInstalledApps()
+    }
+
+    private fun setupModeRadioGroup() {
+        when (store.getPerAppMode()) {
+            PerAppMode.BYPASS_CHECKED -> binding.rbBypassChecked.isChecked = true
+            PerAppMode.PROXY_CHECKED -> binding.rbProxyChecked.isChecked = true
+            PerAppMode.GLOBAL_ALL -> binding.rbGlobalAll.isChecked = true
+        }
+
+        binding.rgPerAppMode.setOnCheckedChangeListener { _, checkedId ->
+            val mode = when (checkedId) {
+                R.id.rbProxyChecked -> PerAppMode.PROXY_CHECKED
+                R.id.rbGlobalAll -> PerAppMode.GLOBAL_ALL
+                else -> PerAppMode.BYPASS_CHECKED
+            }
+            store.setPerAppMode(mode)
+        }
+    }
+
+    private fun loadInstalledApps() {
+        val ctx = requireContext().applicationContext
+        val selfPkg = ctx.packageName
+        viewLifecycleOwner.lifecycleScope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                val pm = ctx.packageManager
+                val apps = pm.getInstalledApplications(PackageManager.GET_META_DATA)
+                apps.asSequence()
+                    .filter { it.packageName != selfPkg }
+                    .map { info ->
+                        val isSys = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+                        val label = try {
+                            pm.getApplicationLabel(info).toString()
+                        } catch (_: Throwable) {
+                            info.packageName
+                        }
+                        AppEntry(
+                            packageName = info.packageName,
+                            label = label,
+                            isSystemApp = isSys,
+                            isChecked = checkedPackages.contains(info.packageName)
+                        )
+                    }
+                    .sortedWith(
+                        compareByDescending<AppEntry> { it.isChecked }
+                            .thenBy { it.isSystemApp }
+                            .thenBy(String.CASE_INSENSITIVE_ORDER) { it.label }
+                    )
+                    .toList()
+            }
+            if (_binding == null) return@launch
+            allApps = loaded
+            applyFilter()
+        }
+    }
+
+    private fun applyFilter() {
+        val showSys = binding.cbShowSystemApps.isChecked
+        val onlyChecked = binding.cbOnlyChecked.isChecked
+        val q = searchQuery.lowercase()
+
+        val filtered = allApps.asSequence()
+            .map { it.copy(isChecked = checkedPackages.contains(it.packageName)) }
+            .filter { showSys || !it.isSystemApp || it.isChecked }
+            .filter { !onlyChecked || it.isChecked }
+            .filter {
+                q.isEmpty() ||
+                    it.label.lowercase().contains(q) ||
+                    it.packageName.lowercase().contains(q)
+            }
+            .toList()
+
+        adapter.submitList(filtered)
+    }
+
+    private fun updateCheckedCounter() {
+        binding.tvCheckedCount.text = "已选 ${checkedPackages.size}"
+    }
+
+    override fun onDestroyView() {
+        super.onDestroyView()
+        _binding = null
+    }
+
+    private class AppListAdapter(
+        private val pm: PackageManager,
+        private val onToggle: (String, Boolean) -> Unit
+    ) : RecyclerView.Adapter<AppListAdapter.VH>() {
+
+        private var items: MutableList<AppEntry> = mutableListOf()
+        private val iconCache = mutableMapOf<String, Drawable?>()
+
+        fun submitList(list: List<AppEntry>) {
+            items = list.toMutableList()
+            notifyDataSetChanged()
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+            val b = ItemAppEntryBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+            return VH(b)
+        }
+
+        override fun onBindViewHolder(holder: VH, position: Int) {
+            val item = items[position]
+            holder.binding.tvAppName.text = item.label
+            holder.binding.tvPackageName.text = item.packageName
+            holder.binding.tvSysBadge.visibility = if (item.isSystemApp) View.VISIBLE else View.GONE
+
+            val icon = iconCache.getOrPut(item.packageName) {
+                try {
+                    pm.getApplicationIcon(item.packageName)
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            if (icon != null) {
+                holder.binding.ivAppIcon.setImageDrawable(icon)
+            } else {
+                holder.binding.ivAppIcon.setImageResource(R.drawable.ic_vegsh_launcher)
+            }
+
+            holder.binding.cbAppSelected.setOnCheckedChangeListener(null)
+            holder.binding.cbAppSelected.isChecked = item.isChecked
+
+            val toggle = { newChecked: Boolean ->
+                items[holder.bindingAdapterPosition] = item.copy(isChecked = newChecked)
+                onToggle(item.packageName, newChecked)
+            }
+
+            holder.binding.cbAppSelected.setOnCheckedChangeListener { _, isChecked ->
+                toggle(isChecked)
+            }
+            holder.itemView.setOnClickListener {
+                holder.binding.cbAppSelected.isChecked = !holder.binding.cbAppSelected.isChecked
+            }
+        }
+
+        override fun getItemCount(): Int = items.size
+
+        class VH(val binding: ItemAppEntryBinding) : RecyclerView.ViewHolder(binding.root)
+    }
+}

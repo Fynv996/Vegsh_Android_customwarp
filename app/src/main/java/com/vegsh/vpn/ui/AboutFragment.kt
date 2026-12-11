@@ -1,0 +1,210 @@
+package com.vegsh.vpn.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Toast
+import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.vegsh.vpn.BuildConfig
+import com.vegsh.vpn.data.OpenSourceItem
+import com.vegsh.vpn.data.OpenSourceRegistry
+import com.vegsh.vpn.data.PrefsStore
+import com.vegsh.vpn.data.UpdateChecker
+import com.vegsh.vpn.databinding.FragmentAboutBinding
+import com.vegsh.vpn.databinding.ItemOpenSourceBinding
+import com.vegsh.vpn.vpn.ConnectionState
+import com.vegsh.vpn.vpn.VegshVpnService
+import com.vegsh.vpn.vpn.VpnRuntimeState
+import kotlinx.coroutines.launch
+import java.net.Inet4Address
+import java.net.NetworkInterface
+
+class AboutFragment : Fragment() {
+
+    private var _binding: FragmentAboutBinding? = null
+    private val binding get() = _binding!!
+    private lateinit var store: PrefsStore
+    private var isCheckingUpdate: Boolean = false
+
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View {
+        _binding = FragmentAboutBinding.inflate(inflater, container, false)
+        return binding.root
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        store = PrefsStore(requireContext())
+
+        binding.swGoogleConnectivityCheck.isChecked = store.isGoogleConnectivityCheckEnabled()
+        binding.swGoogleConnectivityCheck.setOnCheckedChangeListener { _, checked ->
+            store.setGoogleConnectivityCheckEnabled(checked)
+        }
+
+        val initialLanEnabled = store.isLanProxyEnabled()
+        val initialPort = store.getLanProxyPort()
+        binding.swLanProxy.isChecked = initialLanEnabled
+        binding.etLanProxyPort.setText(initialPort.toString())
+        refreshLanProxyUi(initialLanEnabled, initialPort)
+
+        binding.swLanProxy.setOnCheckedChangeListener { _, checked ->
+            store.setLanProxyEnabled(checked)
+            val port = store.getLanProxyPort()
+            refreshLanProxyUi(checked, port)
+            syncLanProxyToServiceIfConnected()
+        }
+
+        binding.btnApplyLanPort.setOnClickListener {
+            val parsed = binding.etLanProxyPort.text?.toString()?.trim()?.toIntOrNull()
+            if (parsed == null || parsed !in 1024..65535) {
+                Toast.makeText(requireContext(), "端口范围 1024-65535", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            store.setLanProxyPort(parsed)
+            refreshLanProxyUi(binding.swLanProxy.isChecked, parsed)
+            syncLanProxyToServiceIfConnected()
+            Toast.makeText(requireContext(), "已保存端口 $parsed", Toast.LENGTH_SHORT).show()
+        }
+
+        binding.tvLanProxyAddress.setOnClickListener {
+            val addr = binding.tvLanProxyAddress.text?.toString().orEmpty()
+            if (addr.isNotBlank()) {
+                val cm = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("Vegsh LAN Proxy", addr))
+                Toast.makeText(requireContext(), "已复制 $addr", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        binding.tvAboutVersion.text = "v${BuildConfig.VERSION_NAME}"
+        binding.tvAboutRepoLink.text = UpdateChecker.GITHUB_REPO_URL
+
+        val openRepo = {
+            UpdateChecker.openUrl(requireContext(), UpdateChecker.GITHUB_REPO_URL)
+        }
+        binding.tvAboutRepoLink.setOnClickListener { openRepo() }
+        binding.btnOpenGithubRepo.setOnClickListener { openRepo() }
+        binding.btnCheckUpdateAbout.setOnClickListener { checkForUpdates() }
+
+        binding.rvOpenSource.layoutManager = LinearLayoutManager(requireContext())
+        binding.rvOpenSource.adapter = OpenSourceAdapter(OpenSourceRegistry.items) { url ->
+            UpdateChecker.openUrl(requireContext(), url)
+        }
+    }
+
+    private fun checkForUpdates() {
+        if (isCheckingUpdate) return
+        isCheckingUpdate = true
+        binding.btnCheckUpdateAbout.isEnabled = false
+        binding.btnCheckUpdateAbout.text = "检查中…"
+        binding.tvUpdateStatusAbout.visibility = View.VISIBLE
+        binding.tvUpdateStatusAbout.text = "正在检查更新…"
+
+        viewLifecycleOwner.lifecycleScope.launch {
+            val res = UpdateChecker.checkLatestRelease(BuildConfig.VERSION_NAME)
+            isCheckingUpdate = false
+            if (_binding == null) return@launch
+            binding.btnCheckUpdateAbout.isEnabled = true
+            binding.btnCheckUpdateAbout.text = "检查更新"
+
+            res.onSuccess { info ->
+                binding.tvUpdateStatusAbout.text = if (info.hasUpdate) {
+                    "发现新版本：v${info.latestVersion}（当前 v${info.currentVersion}）"
+                } else {
+                    "当前已是最新版本（v${info.currentVersion} / 远端 v${info.latestVersion}）"
+                }
+                UpdateChecker.showUpdateDialog(requireContext(), info)
+            }.onFailure { err ->
+                val msg = err.message ?: "无法连接 GitHub"
+                binding.tvUpdateStatusAbout.text = "检查更新失败：$msg"
+                Toast.makeText(
+                    requireContext(),
+                    "检查更新失败：$msg（可先开启代理后重试）",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    private fun refreshLanProxyUi(enabled: Boolean, port: Int) {
+        binding.layoutLanProxyDetails.visibility = if (enabled) View.VISIBLE else View.GONE
+        val ip = detectLanIpv4()
+        binding.tvLanProxyAddress.text = "$ip:$port"
+    }
+
+    private fun syncLanProxyToServiceIfConnected() {
+        if (VpnRuntimeState.snapshot.value.state == ConnectionState.CONNECTED) {
+            val intent = Intent(requireContext(), VegshVpnService::class.java).apply {
+                action = VegshVpnService.ACTION_SYNC_LAN_PROXY
+            }
+            runCatching { requireContext().startService(intent) }
+        }
+    }
+
+    private fun detectLanIpv4(): String {
+        return try {
+            val candidates = mutableListOf<Pair<String, String>>()
+            val ifaces = NetworkInterface.getNetworkInterfaces()
+            while (ifaces != null && ifaces.hasMoreElements()) {
+                val nif = ifaces.nextElement()
+                if (!nif.isUp || nif.isLoopback || nif.isVirtual) continue
+                val name = nif.name.lowercase()
+                if (name.startsWith("tun") || name.startsWith("rmnet") || name.startsWith("ccmni")) continue
+                val addrs = nif.inetAddresses
+                while (addrs.hasMoreElements()) {
+                    val addr = addrs.nextElement()
+                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
+                        val ip = addr.hostAddress ?: continue
+                        if (ip.startsWith("192.168.") || ip.startsWith("10.") || ip.startsWith("172.")) {
+                            candidates.add(name to ip)
+                        }
+                    }
+                }
+            }
+            candidates.firstOrNull { it.first.startsWith("wlan") || it.first.startsWith("ap") || it.first.startsWith("eth") }?.second
+                ?: candidates.firstOrNull()?.second
+                ?: "0.0.0.0"
+        } catch (_: Throwable) {
+            "0.0.0.0"
+        }
+    }
+
+    override fun onDestroyView() {
+        super.onDestroyView()
+        _binding = null
+    }
+
+    private class OpenSourceAdapter(
+        private val items: List<OpenSourceItem>,
+        private val onClickUrl: (String) -> Unit
+    ) : RecyclerView.Adapter<OpenSourceAdapter.VH>() {
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+            val b = ItemOpenSourceBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+            return VH(b)
+        }
+
+        override fun onBindViewHolder(holder: VH, position: Int) {
+            val item = items[position]
+            holder.binding.tvOsName.text = item.name
+            holder.binding.tvOsLicense.text = item.license
+            holder.binding.tvOsRole.text = item.role
+            holder.binding.tvOsUrl.text = item.url
+            holder.itemView.setOnClickListener { onClickUrl(item.url) }
+        }
+
+        override fun getItemCount(): Int = items.size
+
+        class VH(val binding: ItemOpenSourceBinding) : RecyclerView.ViewHolder(binding.root)
+    }
+}

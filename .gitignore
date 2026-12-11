@@ -1,0 +1,23 @@
+# Android / Gradle build outputs
+.gradle/
+build/
+app/build/
+captures/
+*.apk
+*.ap_
+*.aab
+*.dex
+
+# Local config & signing secrets (DO NOT commit)
+local.properties
+*.jks
+*.keystore
+
+# Compiled Go native libraries (rebuild via core/build_android_libs.sh)
+app/src/main/jniLibs/
+
+# IDE & OS files
+.idea/
+*.iml
+.DS_Store
+Thumbs.db

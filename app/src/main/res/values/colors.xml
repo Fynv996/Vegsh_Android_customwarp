@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_primary">#0B1220</color>
+    <color name="bg_surface">#131C2E</color>
+    <color name="bg_surface_elevated">#1B2740</color>
+    <color name="stroke_subtle">#253552</color>
+
+    <color name="accent_primary">#10B981</color>
+    <color name="accent_primary_dark">#059669</color>
+    <color name="accent_secondary">#38BDF8</color>
+    <color name="accent_amber">#F59E0B</color>
+    <color name="accent_danger">#EF4444</color>
+    <color name="accent_jp">#FB7185</color>
+
+    <color name="text_primary">#F8FAFC</color>
+    <color name="text_secondary">#94A3B8</color>
+    <color name="text_muted">#64748B</color>
+
+    <color name="chip_bg">#1E293B</color>
+    <color name="badge_green_bg">#123B31</color>
+    <color name="badge_blue_bg">#122D46</color>
+    <color name="badge_rose_bg">#3E1A2B</color>
+</resources>

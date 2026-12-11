@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Vegsh</string>
+    <string name="nav_home">连接</string>
+    <string name="nav_warp">WARP节点</string>
+    <string name="nav_vpngate">出口连接</string>
+    <string name="nav_apps">分应用</string>
+    <string name="nav_about">设置</string>
+</resources>

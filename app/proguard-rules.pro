@@ -1,0 +1,2 @@
+-keep class com.vegsh.vpn.core.NativeVpnCore { *; }
+-keep class com.vegsh.vpn.data.** { *; }
