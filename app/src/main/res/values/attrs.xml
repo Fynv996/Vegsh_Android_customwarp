@@ -40,4 +40,6 @@
     <!-- 状态栏 / 导航栏 -->
     <attr name="c_status_bar" format="reference|color" />
     <attr name="c_nav_bar" format="reference|color" />
+    <!-- 底部导航条（连接 / WARP 节点 / 出口连接那一条） -->
+    <attr name="c_bottom_nav" format="reference|color" />
 </resources>

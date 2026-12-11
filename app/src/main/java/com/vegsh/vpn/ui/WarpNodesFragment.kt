@@ -137,14 +137,8 @@ class WarpNodesFragment : Fragment() {
         )
 
         layoutManager = GridLayoutManager(requireContext(), 2)
-        // 节点数为单数时，最后一个节点跨两列占满整行，
-        // 否则最后一行右边会留一个空洞（原来两格塞同一张卡时就是这个毛病）。
-        layoutManager.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
-            override fun getSpanSize(position: Int): Int {
-                val total = adapter.itemCount
-                return if (total % 2 == 1 && position == total - 1) 2 else 1
-            }
-        }
+        // 每个节点固定占半格宽：一行两个，节点数为单数时最后一行只显示左半格，
+        // 右边留空是正常排版，不再把末项拉宽跨满整行。
         binding.rvWarpNodes.layoutManager = layoutManager
         binding.rvWarpNodes.adapter = adapter
 

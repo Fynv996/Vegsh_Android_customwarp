@@ -40,4 +40,6 @@
     <color name="gray_badge_green_bg">#14332C</color>
     <color name="gray_badge_blue_bg">#1A2A38</color>
     <color name="gray_badge_rose_bg">#38222A</color>
+    <!-- 底部导航条：比页面底 #151314 略亮一档，和截图一致 -->
+    <color name="gray_bottom_nav">#211F20</color>
 </resources>

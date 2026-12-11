@@ -42,6 +42,7 @@
         <item name="c_badge_rose_bg">@color/badge_rose_bg</item>
         <item name="c_status_bar">@color/bg_primary</item>
         <item name="c_nav_bar">@color/bg_surface</item>
+        <item name="c_bottom_nav">@color/bg_surface</item>
     </style>
 
     <!-- ============ 灰黑主题 ============ -->
@@ -77,6 +78,7 @@
         <item name="c_badge_rose_bg">@color/gray_badge_rose_bg</item>
         <item name="c_status_bar">@color/gray_bg_primary</item>
         <item name="c_nav_bar">@color/gray_bg_surface</item>
+        <item name="c_bottom_nav">@color/gray_bottom_nav</item>
     </style>
 
 </resources>

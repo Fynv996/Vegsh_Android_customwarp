@@ -25,7 +25,7 @@
         android:id="@+id/bottomNav"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="?attr/c_bg_surface"
+        android:background="?attr/c_bottom_nav"
         app:itemIconTint="?attr/c_text_primary"
         app:itemTextColor="?attr/c_text_secondary"
         app:labelVisibilityMode="labeled"
