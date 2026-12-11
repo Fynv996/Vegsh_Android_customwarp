@@ -100,14 +100,16 @@ jobs:
 
           # 硬校验：产物签名指纹必须与固定 keystore 完全一致，
           # 否则说明这次打出来的包无法覆盖安装，直接在 CI 阶段失败。
+          # 注意：apksigner 输出小写无冒号，keytool 输出大写带冒号，必须先归一化再比较。
+          norm() { tr 'A-F' 'a-f' | tr -d ':'; }
           APK_SHA=$("$BT/apksigner" verify --print-certs out/vegsh-customwarp.apk \
-            | grep -i 'certificate SHA-256 digest' | head -1 | awk '{print $NF}')
+            | grep -i 'certificate SHA-256 digest' | head -1 | awk '{print $NF}' | norm)
           KS_SHA=$(keytool -list -v -keystore vegsh-release.jks \
             -storepass vegsh_release_store_2026 -alias vegsh \
-            | grep -i 'SHA256:' | head -1 | awk '{print $NF}')
+            | grep -i 'SHA256:' | head -1 | awk '{print $NF}' | norm)
           echo "APK 签名 SHA-256 : $APK_SHA"
           echo "固定密钥 SHA-256 : $KS_SHA"
-          if [ "$APK_SHA" != "$KS_SHA" ]; then
+          if [ -z "$APK_SHA" ] || [ "$APK_SHA" != "$KS_SHA" ]; then
             echo "::error::APK 签名与固定 keystore 不一致，该包无法覆盖安装"
             exit 1
           fi
