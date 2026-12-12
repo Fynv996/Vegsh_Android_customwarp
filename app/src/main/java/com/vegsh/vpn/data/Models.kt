@@ -461,7 +461,11 @@ enum class PerAppMode(val title: String, val subtitle: String) {
     GLOBAL_ALL(
         "全局代理（所有应用含系统应用走VPN）",
         "设备上全部应用与系统服务均通过 VPN 代理"
-    )
+    ),
+    SMART_SPLIT(
+        "智能分流（国内直连本机IP，国外走节点）",
+        "所有应用统一生效：访问中国大陆 IP 时直接走本机网络（真实 IP），访问国外 IP 时才进入 VPN 隧道走节点。内网、局域网、组播地址始终直连"
+    );
 }
 
 data class AppEntry(

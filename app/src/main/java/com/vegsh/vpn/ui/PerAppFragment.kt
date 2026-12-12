@@ -17,6 +17,7 @@ import com.vegsh.vpn.R
 import com.vegsh.vpn.data.AppEntry
 import com.vegsh.vpn.data.PerAppMode
 import com.vegsh.vpn.data.PrefsStore
+import com.vegsh.vpn.data.SmartSplitRoutes
 import com.vegsh.vpn.databinding.FragmentPerAppBinding
 import com.vegsh.vpn.databinding.ItemAppEntryBinding
 import kotlinx.coroutines.Dispatchers
@@ -82,14 +83,33 @@ class PerAppFragment : Fragment() {
             PerAppMode.BYPASS_CHECKED -> binding.rbBypassChecked.isChecked = true
             PerAppMode.PROXY_CHECKED -> binding.rbProxyChecked.isChecked = true
             PerAppMode.GLOBAL_ALL -> binding.rbGlobalAll.isChecked = true
+            PerAppMode.SMART_SPLIT -> binding.rbSmartSplit.isChecked = true
         }
+        updateSmartSplitHint(store.getPerAppMode())
         binding.rgPerAppMode.setOnCheckedChangeListener { _, checkedId ->
             val mode = when (checkedId) {
                 R.id.rbProxyChecked -> PerAppMode.PROXY_CHECKED
                 R.id.rbGlobalAll -> PerAppMode.GLOBAL_ALL
+                R.id.rbSmartSplit -> PerAppMode.SMART_SPLIT
                 else -> PerAppMode.BYPASS_CHECKED
             }
             store.setPerAppMode(mode)
+            updateSmartSplitHint(mode)
+        }
+    }
+
+    /**
+     * 智能分流与「勾选应用」无关（它按目标 IP 分流，对所有应用统一生效），
+     * 所以选中时给一条醒目说明，避免用户以为还得去下面勾应用才生效。
+     */
+    private fun updateSmartSplitHint(mode: PerAppMode) {
+        val isSmart = mode == PerAppMode.SMART_SPLIT
+        binding.tvSmartSplitHint.visibility = if (isSmart) View.VISIBLE else View.GONE
+        if (isSmart) {
+            binding.tvSmartSplitHint.text =
+                "智能分流已启用（共 ${SmartSplitRoutes.count()} 条国外路由）· " +
+                    "国内 IP 与局域网直连走本机真实出口，只有国外 IP 进入 VPN 隧道；" +
+                    "下方勾选列表在此模式下不生效，所有应用统一按此规则分流"
         }
     }
 

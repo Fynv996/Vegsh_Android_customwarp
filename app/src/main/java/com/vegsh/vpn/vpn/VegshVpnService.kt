@@ -26,6 +26,7 @@ import com.vegsh.vpn.data.ProtonGuestAccount
 import com.vegsh.vpn.data.ProtonRepository
 import com.vegsh.vpn.data.ProtonServerNode
 import com.vegsh.vpn.data.ProxyMode
+import com.vegsh.vpn.data.SmartSplitRoutes
 import com.vegsh.vpn.data.VpnGateNode
 import com.vegsh.vpn.data.VpnGateRepository
 import com.vegsh.vpn.data.WarpAccount
@@ -1015,14 +1016,29 @@ class VegshVpnService : VpnService() {
             .addAddress(ipv4, 32)
 
         val perAppMode = store.getPerAppMode()
-        builder.addRoute("0.0.0.0", 0)
+        // 智能分流不路由 0.0.0.0/0，改为只把「国外网段」路由进隧道：
+        // 隧道里没有匹配到路由的流量（国内 IP、内网、局域网）会自动落到系统默认网络，
+        // 也就是走本机自己的网络出口，不需要内核参与判断。
+        if (perAppMode != PerAppMode.SMART_SPLIT) {
+            builder.addRoute("0.0.0.0", 0)
+        }
         if (ipv6.isNotBlank()) {
             try {
-                builder.addAddress(ipv6, 128)
-                builder.addRoute("::", 0)
+                // 智能分流下 IPv6 有意完全不接管：
+                // IPv6 地址空间是 2^128，没法像 IPv4 那样算出「CN 的补集」表，
+                // 若照样把 ::/0 路由进隧道，国内网站走 IPv6 时也会从节点出去（看到国外 IP），
+                // 反而违背「国内走本机、国外走节点」的初衷。
+                // 所以智能分流让 IPv6 完全留在系统默认网络，隧道只管 IPv4 的国外段。
+                if (perAppMode != PerAppMode.SMART_SPLIT) {
+                    builder.addAddress(ipv6, 128)
+                    builder.addRoute("::", 0)
+                }
             } catch (_: Throwable) {
                 // Ignore if device/kernel rejects IPv6 address
             }
+        }
+        if (perAppMode == PerAppMode.SMART_SPLIT) {
+            addSmartSplitRoutes(builder)
         }
         for (dns in dnsServers) {
             try {
@@ -1068,6 +1084,39 @@ class VegshVpnService : VpnService() {
             PerAppMode.GLOBAL_ALL -> {
                 safeDisallow(builder, packageName)
             }
+            PerAppMode.SMART_SPLIT -> {
+                // 智能分流是「按目标 IP 分流」，与应用身份无关，所以所有应用都进隧道，
+                // 由路由表决定某条流量到底走节点还是走本机网络。
+                safeDisallow(builder, packageName)
+            }
+        }
+    }
+
+    /**
+     * 智能分流：只把「不属于中国大陆」的 IPv4 网段加进隧道路由。
+     *
+     * 一次 addRoute 的调用条数接近 1.2 万，逐个 try 太慢也没必要：
+     * 参数是纯 ASCII 的 "a.b.c.d/len" 字符串，正常情况下不会抛异常；
+     * 这里仍然包一层 try，并对失败计数，避免个别异常拖垮整个连接流程。
+     */
+    private fun addSmartSplitRoutes(builder: Builder) {
+        val routes = SmartSplitRoutes.routes()
+        var failed = 0
+        for (cidr in routes) {
+            try {
+                val slash = cidr.indexOf('/')
+                if (slash <= 0) continue
+                val address = cidr.substring(0, slash)
+                val prefix = cidr.substring(slash + 1).toIntOrNull() ?: continue
+                builder.addRoute(address, prefix)
+            } catch (_: Throwable) {
+                failed++
+            }
+        }
+        if (failed > 0) {
+            Log.w(TAG, "智能分流：$failed 条路由加入失败（共 ${routes.size} 条）")
+        } else {
+            Log.i(TAG, "智能分流：已加入 ${routes.size} 条国外路由，国内流量按系统默认网络直连")
         }
     }
 
