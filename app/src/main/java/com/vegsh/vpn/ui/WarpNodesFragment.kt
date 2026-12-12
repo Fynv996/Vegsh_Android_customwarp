@@ -304,11 +304,10 @@ class WarpNodesFragment : Fragment() {
             val withGoogle = scanned.count { it.googleRttMs > 0L }
             when {
                 scannedCount == 0 -> "还没有扫描结果"
-                // 一个都没拿到 Google 延迟时，合计值就等于握手延迟，
-                // 排序必然跟「只按握手排」看起来一样。这里直接把实际情况写出来，
-                // 免得再猜是排序没生效。
-                withGoogle == 0 -> "扫描所得 $scannedCount 个 · Google 延迟未测到（当前按握手延迟排序）"
-                else -> "扫描所得 $scannedCount 个 · 合计排序（Google 已测 $withGoogle 个）"
+                // 排序口径是「Google + 握手」合计值，右侧数字只是握手延迟，
+                // 所以数字不一定递增——这里说明一句，免得误以为没排序。
+                withGoogle == 0 -> "扫描所得 $scannedCount 个 · 按握手延迟排序"
+                else -> "扫描所得 $scannedCount 个 · 按合计延迟排序（右侧显示握手）"
             }
         }
 
@@ -914,11 +913,13 @@ class WarpNodesFragment : Fragment() {
             val b = holder.binding
             val ctx = holder.itemView.context
             b.tvEndpoint.text = item.address
-            // 右侧大号延迟显示「Google 延迟 + 握手延迟」的合计值，与排序口径保持一致。
-            // 原来这里显示的是单项握手延迟，于是排序按合计、显示按单项，
-            // 右侧数字不递增，看起来就像「测完根本没排序」。
-            val totalMs = item.sortKeyMs
-            b.tvRtt.text = if (totalMs >= Long.MAX_VALUE) "?" else "$totalMs ms"
+            // 右侧大号延迟：只显示握手延迟（与历史版本一致）。
+            // 注意显示口径与排序口径是分开的：
+            //   排序按「Google 延迟 + 握手延迟」的合计值（sortKeyMs），
+            //   显示只给握手延迟。所以列表顺序会按合计值从优到劣，
+            //   但右侧数字本身不一定单调递增——这是有意为之，不是没排序。
+            val displayRtt = item.rttMs
+            b.tvRtt.text = if (displayRtt in 1L..9998L) "$displayRtt ms" else "?"
 
             val isLowest = lowestIp != null && item.ip == lowestIp
             b.tvLowestBadge.visibility = if (isLowest) View.VISIBLE else View.GONE
@@ -941,8 +942,8 @@ class WarpNodesFragment : Fragment() {
                 b.tvRegionBadge.visibility = View.GONE
             }
             val rttColorAttr = when {
-                totalMs <= 80 -> R.attr.c_accent_primary
-                totalMs <= 180 -> R.attr.c_accent_amber
+                displayRtt in 1L..80L -> R.attr.c_accent_primary
+                displayRtt in 1L..180L -> R.attr.c_accent_amber
                 else -> R.attr.c_accent_danger
             }
             b.tvRtt.setTextColor(MaterialColors.getColor(holder.itemView, rttColorAttr))
@@ -954,10 +955,10 @@ class WarpNodesFragment : Fragment() {
             }
             applyCardSelection(b.cardWarpNode, holder.itemView, isSelected)
 
-            // 小字行：把两项分项也列出来，方便你核对右侧合计值是怎么来的
+            // 小字行回复原版：只显示 Google 延迟 + 自动首选 / 已选中 状态。
+            // 握手延迟已经在右侧大号数字里了，这里不再重复一遍。
             val parts = buildList {
                 if (item.googleRttMs > 0) add("Google ${item.googleRttMs} ms")
-                if (item.rttMs in 1L..9998L) add("握手 ${item.rttMs} ms")
                 when {
                     isSelected && autoLowest -> add("自动首选")
                     isSelected -> add("已选中")
