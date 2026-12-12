@@ -256,9 +256,14 @@ class WarpNodesFragment : Fragment() {
     /** 当前分组应显示的节点：固定分组只显示 custom，扫描分组只显示非 custom。 */
     private fun nodesForCurrentTab(): List<WarpEndpoint> {
         return if (selectedTab == TAB_PINNED) {
+            // 固定节点保持用户添加的先后顺序，绝不排序
             allNodes.filter { it.custom }
         } else {
-            allNodes.filter { !it.custom }
+            // 扫描节点每次显示前都按「Google 延迟 + 握手延迟」合计值重排一次。
+            // 显示侧兜底的原因：扫描结果的排序只在解析时发生一次，
+            // 之后「测速」按钮、单个节点重测、从存储恢复等路径都会改写节点数值，
+            // 不重排就会出现「数值变了、顺序不变」——看起来就像测完不排序。
+            allNodes.filter { !it.custom }.sortedWith(WARP_ENDPOINT_RANK)
         }
     }
 
@@ -735,12 +740,15 @@ class WarpNodesFragment : Fragment() {
     /** 若该节点是固定节点则把探测结果写回固定列表，否则写入扫描结果。 */
     private fun applyProbeResult(updated: WarpEndpoint): Boolean {
         return if (updated.custom || store.isCustomWarpNode(updated.ip)) {
+            // 固定节点：只更新数值，顺序保持用户添加的先后，不排序
             store.updateCustomWarpNode(updated.ip, updated.copy(custom = true))
             true
         } else {
+            // 扫描节点：先换数值，再按「Google 延迟 + 握手延迟」合计值重排后写回。
+            // 原来这里只有 map 替换、没有排序，所以测速测出的新数值不会改变列表位置。
             val scanned = store.getScannedWarpNodes().map {
                 if (it.ip == updated.ip) updated.copy(custom = false) else it
-            }
+            }.sortedWith(WARP_ENDPOINT_RANK)
             store.saveWarpNodes(scanned)
             WarpScanCoordinator.refreshPinned(store)
             true
@@ -894,7 +902,11 @@ class WarpNodesFragment : Fragment() {
             val b = holder.binding
             val ctx = holder.itemView.context
             b.tvEndpoint.text = item.address
-            b.tvRtt.text = "${item.rttMs} ms"
+            // 右侧大号延迟显示「Google 延迟 + 握手延迟」的合计值，与排序口径保持一致。
+            // 原来这里显示的是单项握手延迟，于是排序按合计、显示按单项，
+            // 右侧数字不递增，看起来就像「测完根本没排序」。
+            val totalMs = item.sortKeyMs
+            b.tvRtt.text = if (totalMs >= Long.MAX_VALUE) "?" else "$totalMs ms"
 
             val isLowest = lowestIp != null && item.ip == lowestIp
             b.tvLowestBadge.visibility = if (isLowest) View.VISIBLE else View.GONE
@@ -916,10 +928,9 @@ class WarpNodesFragment : Fragment() {
             } else {
                 b.tvRegionBadge.visibility = View.GONE
             }
-
             val rttColorAttr = when {
-                item.rttMs <= 80 -> R.attr.c_accent_primary
-                item.rttMs <= 180 -> R.attr.c_accent_amber
+                totalMs <= 80 -> R.attr.c_accent_primary
+                totalMs <= 180 -> R.attr.c_accent_amber
                 else -> R.attr.c_accent_danger
             }
             b.tvRtt.setTextColor(MaterialColors.getColor(holder.itemView, rttColorAttr))
@@ -931,9 +942,10 @@ class WarpNodesFragment : Fragment() {
             }
             applyCardSelection(b.cardWarpNode, holder.itemView, isSelected)
 
-            // 原版小字：Google 延迟 + 选中状态说明
+            // 小字行：把两项分项也列出来，方便你核对右侧合计值是怎么来的
             val parts = buildList {
                 if (item.googleRttMs > 0) add("Google ${item.googleRttMs} ms")
+                if (item.rttMs in 1L..9998L) add("握手 ${item.rttMs} ms")
                 when {
                     isSelected && autoLowest -> add("自动首选")
                     isSelected -> add("已选中")

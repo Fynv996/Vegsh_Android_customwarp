@@ -496,7 +496,7 @@ object WarpScanCoordinator {
                     "完成 · 仅保留 ${finalNodes.size} 个固定节点"
                 } else {
                     val measuredFinal = finalScanned.filter { it.hasRtt }
-                    val minRtt = measuredFinal.minOfOrNull { it.rttMs }
+                    val minRtt = measuredFinal.minOfOrNull { it.sortKeyMs }
                     "完成 · ${finalScanned.size} 个可用节点" +
                         (if (minRtt != null) " · 最低 $minRtt ms" else "") +
                         (if (finalNodes.size > finalScanned.size) {
