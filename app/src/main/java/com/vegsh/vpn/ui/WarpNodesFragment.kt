@@ -300,7 +300,16 @@ class WarpNodesFragment : Fragment() {
         binding.tvGroupCaption.text = if (selectedTab == TAB_PINNED) {
             if (pinnedCount == 0) "还没有固定节点" else "固定 $pinnedCount 个 · 扫描刷新不会覆盖"
         } else {
-            if (scannedCount == 0) "还没有扫描结果" else "扫描所得 $scannedCount 个 · 可固定到上一分组"
+            val scanned = allNodes.filter { !it.custom }
+            val withGoogle = scanned.count { it.googleRttMs > 0L }
+            when {
+                scannedCount == 0 -> "还没有扫描结果"
+                // 一个都没拿到 Google 延迟时，合计值就等于握手延迟，
+                // 排序必然跟「只按握手排」看起来一样。这里直接把实际情况写出来，
+                // 免得再猜是排序没生效。
+                withGoogle == 0 -> "扫描所得 $scannedCount 个 · Google 延迟未测到（当前按握手延迟排序）"
+                else -> "扫描所得 $scannedCount 个 · 合计排序（Google 已测 $withGoogle 个）"
+            }
         }
 
         if (shown.isEmpty()) {
@@ -569,10 +578,12 @@ class WarpNodesFragment : Fragment() {
             if (_binding == null) return@launch
 
             val handshakeRtt = handshake.bestRttMs.coerceAtLeast(1L)
-            if (resp.ok) {
+            // 与批量测速保持一致：ok=true 但 rttMs<=0 视为「没量到」，不要伪造成 1ms
+            val googleRtt = if (resp.ok && resp.rttMs > 0L) resp.rttMs else 0L
+            if (googleRtt > 0L) {
                 val updated = node.copy(
                     rttMs = handshakeRtt,
-                    googleRttMs = resp.rttMs.coerceAtLeast(1L)
+                    googleRttMs = googleRtt
                 )
                 if (applyProbeResult(updated)) {
                     WarpScanCoordinator.refreshPinned(store)
@@ -694,12 +705,13 @@ class WarpNodesFragment : Fragment() {
                 timeoutMs = 5000
             )
         )
-        if (resp.ok) {
-            node.copy(rttMs = handshakeRtt, googleRttMs = resp.rttMs.coerceAtLeast(1L))
-        } else {
-            // 握手通了但隧道内 204 失败：节点可达，如实记录握手延迟、Google 置空
-            node.copy(rttMs = handshakeRtt, googleRttMs = 0L)
-        }
+        // ok 只代表隧道内 204 通了，不代表真的量到了 RTT。
+        // so 侧可能返回 ok=true 但 rttMs 还是 -1（未测量），
+        // 原来这里写 coerceAtLeast(1L) 会把它硬掰成 1ms，
+        // 于是「Google + 握手」合计值恒等于「握手 + 1」，
+        // 排序看起来就跟只按握手排一模一样。现在缺失就如实置 0。
+        val googleRtt = if (resp.ok && resp.rttMs > 0L) resp.rttMs else 0L
+        node.copy(rttMs = handshakeRtt, googleRttMs = googleRtt)
     }
 
     /**

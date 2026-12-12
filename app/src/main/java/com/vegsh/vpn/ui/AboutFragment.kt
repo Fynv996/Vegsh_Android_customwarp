@@ -171,18 +171,8 @@ class AboutFragment : Fragment() {
     private fun setupBeginnerModeSwitch() {
         val beginner = store.isBeginnerMode()
         binding.swBeginnerMode.isChecked = beginner
-        binding.tvBeginnerModeDesc.text = if (beginner) {
-            "小白模式已开启：隐藏出口连接、传输协议、代理模式与链式路由，协议固定 AWG，模式固定 WARP 直连"
-        } else {
-            "高手模式：全部高级选项可见，传输协议、代理模式与链式路由都可自行选择"
-        }
         binding.swBeginnerMode.setOnCheckedChangeListener { _, checked ->
             store.setBeginnerMode(checked)
-            binding.tvBeginnerModeDesc.text = if (checked) {
-                "小白模式已开启：隐藏出口连接、传输协议、代理模式与链式路由，协议固定 AWG，模式固定 WARP 直连"
-            } else {
-                "高手模式：全部高级选项可见，传输协议、代理模式与链式路由都可自行选择"
-            }
             // 小白模式要立刻把协议与模式收敛到 AWG / WARP 直连，
             // 否则界面上隐藏了入口，实际连接用的还是上次残留的链式路由配置。
             if (checked) {

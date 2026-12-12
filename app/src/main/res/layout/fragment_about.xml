@@ -103,15 +103,6 @@
                         android:textColor="?attr/c_text_primary"
                         android:textSize="14sp"
                         android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvBeginnerModeDesc"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="隐藏出口连接、传输协议、代理模式与链式路由，默认 AWG + WARP 直连"
-                        android:textColor="?attr/c_text_muted"
-                        android:textSize="11.5sp" />
                 </LinearLayout>
 
                 <com.google.android.material.materialswitch.MaterialSwitch

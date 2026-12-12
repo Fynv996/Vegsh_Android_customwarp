@@ -287,11 +287,13 @@ class PrefsStore(context: Context) {
     }
 
     fun getPerAppMode(): PerAppMode {
-        val name = prefs.getString(KEY_PER_APP_MODE, PerAppMode.BYPASS_CHECKED.name)
+        // 默认智能分流：国内直连本机 IP、国外才走节点。
+        // 老用户已经选过的模式照旧读取，只有从未写入过该键时才用这个默认值。
+        val name = prefs.getString(KEY_PER_APP_MODE, PerAppMode.SMART_SPLIT.name)
         return try {
-            PerAppMode.valueOf(name ?: PerAppMode.BYPASS_CHECKED.name)
+            PerAppMode.valueOf(name ?: PerAppMode.SMART_SPLIT.name)
         } catch (_: Throwable) {
-            PerAppMode.BYPASS_CHECKED
+            PerAppMode.SMART_SPLIT
         }
     }
 
