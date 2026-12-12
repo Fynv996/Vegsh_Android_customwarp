@@ -6,9 +6,9 @@
     android:layout_marginBottom="8dp"
     android:clickable="true"
     android:focusable="true"
-    app:cardBackgroundColor="@color/bg_surface"
+    app:cardBackgroundColor="?attr/c_bg_surface"
     app:cardCornerRadius="14dp"
-    app:strokeColor="@color/stroke_subtle"
+    app:strokeColor="?attr/c_stroke_subtle"
     app:strokeWidth="1dp">
 
     <LinearLayout
@@ -28,7 +28,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:textColor="@color/text_primary"
+                android:textColor="?attr/c_text_primary"
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
@@ -39,7 +39,7 @@
                 android:background="@drawable/bg_badge_pill"
                 android:paddingHorizontal="8dp"
                 android:paddingVertical="2dp"
-                android:textColor="@color/accent_primary"
+                android:textColor="?attr/c_accent_primary"
                 android:textSize="10.5sp" />
         </LinearLayout>
 
@@ -48,7 +48,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:textColor="@color/text_secondary"
+            android:textColor="?attr/c_text_secondary"
             android:textSize="12sp" />
 
         <TextView
@@ -57,7 +57,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:fontFamily="monospace"
-            android:textColor="@color/accent_secondary"
+            android:textColor="?attr/c_accent_secondary"
             android:textSize="11sp" />
 
     </LinearLayout>

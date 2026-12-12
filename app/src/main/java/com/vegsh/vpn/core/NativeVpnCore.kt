@@ -19,6 +19,7 @@ import com.vegsh.vpn.data.VpnGateFetchResponse
 import com.vegsh.vpn.data.VpnGateTestProgress
 import com.vegsh.vpn.data.VpnGateTestRequest
 import com.vegsh.vpn.data.WarpEndpoint
+import com.vegsh.vpn.data.WARP_ENDPOINT_RANK
 import com.vegsh.vpn.data.WarpGoogleProbeRequest
 import com.vegsh.vpn.data.WarpGoogleProbeResponse
 import com.vegsh.vpn.data.WarpHandshakeProbeRequest
@@ -98,8 +99,8 @@ object NativeVpnCore {
             val parsed = gson.fromJson(raw, WarpScanProgress::class.java)
             val dedup = (parsed.nodes ?: emptyList())
                 .distinctBy { it.ip }
-                // 排序优先看 Google 延迟（真正上网的体验），只有 Google 没测出来时才看握手延迟。
-                .sortedWith(compareBy<WarpEndpoint> { it.sortKeyMs }.thenBy { it.ip })
+                // 扫描节点排序：Google 延迟 + 握手延迟 的合计值升序（详见 WARP_ENDPOINT_RANK）。
+                .sortedWith(WARP_ENDPOINT_RANK)
             parsed.copy(nodes = dedup, found = dedup.size.toLong())
         } catch (_: Throwable) {
             WarpScanProgress()

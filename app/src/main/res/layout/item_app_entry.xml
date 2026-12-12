@@ -32,7 +32,7 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:textColor="@color/text_primary"
+                android:textColor="?attr/c_text_primary"
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
@@ -41,11 +41,11 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
-                android:background="@color/badge_blue_bg"
+                android:background="?attr/c_badge_blue_bg"
                 android:paddingHorizontal="6dp"
                 android:paddingVertical="1dp"
                 android:text="系统"
-                android:textColor="@color/accent_secondary"
+                android:textColor="?attr/c_accent_secondary"
                 android:textSize="10sp"
                 android:visibility="gone" />
         </LinearLayout>
@@ -57,7 +57,7 @@
             android:ellipsize="end"
             android:fontFamily="monospace"
             android:maxLines="1"
-            android:textColor="@color/text_muted"
+            android:textColor="?attr/c_text_muted"
             android:textSize="11sp" />
     </LinearLayout>
 

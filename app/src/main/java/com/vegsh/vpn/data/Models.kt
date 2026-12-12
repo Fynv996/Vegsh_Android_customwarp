@@ -50,16 +50,62 @@ data class WarpEndpoint(
         }
 
     /**
-     * 排序用的综合延迟：优先看 Google 延迟，Google 没测出来时退回握手延迟。
-     * Google 延迟才是「真正上网快不快」的指标，握手只说明节点活着。
+     * 扫描节点的排序键：Google 延迟 + 握手延迟 的合计值。
+     *
+     * 为什么不再「二选一」：
+     * 只看 Google 延迟会忽略握手质量，只看握手延迟又跟实际上网速度脱节。
+     * 两者相加能同时反映「能不能通」和「通得快不快」——握手慢的节点，
+     * 即使一次 204 探测侥幸很快，实际传输也容易抖动。
+     *
+     * 单边缺失的处理：缺的那一项不计入（不按 0 处理，避免凭一项占便宜），
+     * 但至少要有一项有效；两项都没测出来的节点排到最后。
      */
     val sortKeyMs: Long
-        get() = when {
-            googleRttMs > 0L -> googleRttMs
-            rttMs in 1L..9998L -> rttMs
-            else -> Long.MAX_VALUE
+        get() {
+            val hasGoogle = googleRttMs > 0L
+            val hasRtt = rttMs in 1L..9998L
+            if (!hasGoogle && !hasRtt) return Long.MAX_VALUE
+            var sum = 0L
+            if (hasGoogle) sum += googleRttMs
+            if (hasRtt) sum += rttMs
+            return sum
         }
+
+    /** 排序时优先把两项都测出来的节点排在前面，再按合计延迟升序。 */
+    val sortCompleteness: Int
+        get() {
+            val hasGoogle = googleRttMs > 0L
+            val hasRtt = rttMs in 1L..9998L
+            return when {
+                hasGoogle && hasRtt -> 0
+                hasGoogle || hasRtt -> 1
+                else -> 2
+            }
+        }
+
+    /**
+     * 旧版排序键（Google 延迟优先，没有 Google 延迟时退回握手延迟）。
+     *
+     * 只给「固定节点」用：用户明确要求固定节点的行为保持原样，
+     * 所以固定节点的探测顺序仍然沿用这套二选一的判断，不跟着扫描节点一起改。
+     */
+    val sortKeyMsForPinned: Long
+        get() = if (googleRttMs > 0L) googleRttMs
+        else if (rttMs in 1L..9998L) rttMs
+        else Long.MAX_VALUE
 }
+
+/**
+ * 全局统一的节点优劣比较器：先看探测完整性，再看「Google 延迟 + 握手延迟」合计值，
+ * 最后按 IP 字典序兜底，保证两次排序结果稳定一致。
+ *
+ * 所有「挑一个最优节点」的地方都应该用这个比较器，
+ * 避免扫描列表用合计值、而自动选优还在用单项延迟，导致「列表第一名」和「自动连上的节点」不是同一个。
+ */
+val WARP_ENDPOINT_RANK: Comparator<WarpEndpoint> =
+    compareBy<WarpEndpoint> { it.sortCompleteness }
+        .thenBy { it.sortKeyMs }
+        .thenBy { it.ip }
 
 data class WarpScanRequest(
     val privateKey: String,

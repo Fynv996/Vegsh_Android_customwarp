@@ -34,6 +34,7 @@ import com.vegsh.vpn.data.WarpEndpoint
 import com.vegsh.vpn.data.WarpGoogleProbeRequest
 import com.vegsh.vpn.data.WarpRepository
 import com.vegsh.vpn.data.WarpTransportProtocol
+import com.vegsh.vpn.data.WARP_ENDPOINT_RANK
 import com.vegsh.vpn.data.WireGuardNativeConfig
 import com.vegsh.vpn.ui.MainActivity
 import kotlinx.coroutines.CancellationException
@@ -199,14 +200,15 @@ class VegshVpnService : VpnService() {
                 addUnique(store.getManualWarpNode())
             }
             // 用户固定的自定义节点优先参与握手探测，排在最前面
+            // 固定节点的顺序保持旧口径（Google 延迟优先，缺失则用握手延迟），不随扫描排序改动
             scannedNodes
                 .filter { it.custom }
-                .sortedBy { it.sortKeyMs }
+                .sortedBy { it.sortKeyMsForPinned }
                 .forEach { addUnique(it) }
-            // 其余扫描节点按延迟从低到高补齐
+            // 其余扫描节点按「Google 延迟 + 握手延迟」合计值从小到大补齐
             scannedNodes
                 .filter { !it.custom }
-                .sortedBy { it.sortKeyMs }
+                .sortedWith(WARP_ENDPOINT_RANK)
                 .forEach { addUnique(it) }
 
             // Safe Cloudflare fallback endpoints so auto-failover always has backups

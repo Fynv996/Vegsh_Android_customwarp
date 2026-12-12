@@ -24,6 +24,7 @@ import com.vegsh.vpn.data.UpdateChecker
 import com.vegsh.vpn.data.WarpAccount
 import com.vegsh.vpn.data.WarpRepository
 import com.vegsh.vpn.data.WarpTransportProtocol
+import com.vegsh.vpn.data.WARP_ENDPOINT_RANK
 import com.vegsh.vpn.data.WireGuardNativeConfig
 import com.vegsh.vpn.databinding.FragmentHomeBinding
 import com.vegsh.vpn.vpn.ConnectionState
@@ -130,6 +131,9 @@ class HomeFragment : Fragment() {
         val beginner = store.isBeginnerMode()
         binding.layoutProtocolRow.visibility = if (beginner) View.GONE else View.VISIBLE
         binding.layoutProxyModeBlock.visibility = if (beginner) View.GONE else View.VISIBLE
+        // 卡片本身也要一起隐藏：内部两行都 GONE 后，卡片仍带着 16dp 内边距
+        // 以 wrap_content 渲染，会留下一个空的描边小框。
+        binding.cardProtocolMode.visibility = if (beginner) View.GONE else View.VISIBLE
         if (beginner) {
             if (store.getWarpProtocol() != WarpTransportProtocol.AWG) {
                 store.setWarpProtocol(WarpTransportProtocol.AWG)
@@ -446,9 +450,9 @@ class HomeFragment : Fragment() {
             // 未测延迟（9999）的固定节点不参与「最低延迟」挑选
             val measuredWarp = warpNodes.filter { it.hasRtt }
             val bestWarp = if (autoLowest) {
-                measuredWarp.minByOrNull { it.sortKeyMs } ?: warpNodes.firstOrNull()
+                measuredWarp.minWithOrNull(WARP_ENDPOINT_RANK) ?: warpNodes.firstOrNull()
             } else {
-                store.getManualWarpNode() ?: measuredWarp.minByOrNull { it.sortKeyMs } ?: warpNodes.firstOrNull()
+                store.getManualWarpNode() ?: measuredWarp.minWithOrNull(WARP_ENDPOINT_RANK) ?: warpNodes.firstOrNull()
             }
             when {
                 bestWarp != null -> {

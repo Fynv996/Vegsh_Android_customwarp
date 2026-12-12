@@ -236,7 +236,7 @@ class VpnGateRepository(
                     store.getManualWarpNode()?.address
                 } else {
                     null
-                } ?: store.getWarpNodes().filter { it.hasRtt }.minByOrNull { it.sortKeyMs }?.address
+                } ?: store.getWarpNodes().filter { it.hasRtt }.minWithOrNull(WARP_ENDPOINT_RANK)?.address
                     ?: store.getWarpNodes().firstOrNull()?.address
                     ?: "162.159.192.1:2408"
                 wgCfg = toNativeConfig(acc, ep)

@@ -28,6 +28,7 @@ import com.vegsh.vpn.vpn.VpnRuntimeState
 import com.vegsh.vpn.data.WarpRepository
 import com.vegsh.vpn.data.WarpScanCoordinator
 import com.vegsh.vpn.data.WarpScanUiState
+import com.vegsh.vpn.data.WARP_ENDPOINT_RANK
 import com.vegsh.vpn.databinding.DialogCustomWarpNodeBinding
 import com.vegsh.vpn.databinding.FragmentWarpNodesBinding
 import com.vegsh.vpn.databinding.ItemWarpNodeBinding
@@ -320,15 +321,15 @@ class WarpNodesFragment : Fragment() {
         )
     }
 
-    /** 全量节点里延迟最优的 IP（仅统计已测出有效延迟的节点）。 */
+    /** 全量节点里最优的 IP（扫描节点口径：按「Google 延迟 + 握手延迟」合计值 + 完整性）。 */
     private fun globalLowestIp(): String? =
-        allNodes.filter { it.hasRtt }.minByOrNull { it.sortKeyMs }?.ip
+        allNodes.filter { it.hasRtt }.minWithOrNull(WARP_ENDPOINT_RANK)?.ip
 
-    /** 一键把当前列表里延迟最优（未固定）的节点固定下来。 */
+    /** 一键把当前列表里最优（未固定）的节点固定下来。 */
     private fun pinBestCurrentNode() {
         // 从全量数据里挑，而不是只看当前分组，避免停在「固定节点」页时误判为空
         val candidates = allNodes.filter { !it.custom }
-        val best = candidates.minByOrNull { it.sortKeyMs }
+        val best = candidates.minWithOrNull(WARP_ENDPOINT_RANK)
         if (best == null) {
             Toast.makeText(requireContext(), "当前列表暂无可固定的扫描节点，先扫描一次或手动添加", Toast.LENGTH_SHORT).show()
             return

@@ -294,12 +294,12 @@ class ProtonRepository(private val store: PrefsStore) {
         if (!store.isAutoLowestWarp()) {
             store.getManualWarpNode()?.let { result.add(it.address) }
         }
-        val cached = store.getWarpNodes().sortedBy { it.sortKeyMs }
+        val cached = store.getWarpNodes().sortedWith(WARP_ENDPOINT_RANK)
         cached.take(3).forEach { result.add(it.address) }
 
         if (result.isEmpty()) {
             val scanned = warpRepo.scanEndpoints(fullScan = false) {}.getOrDefault(emptyList())
-            scanned.sortedBy { it.sortKeyMs }
+            scanned.sortedWith(WARP_ENDPOINT_RANK)
                 .take(3)
                 .forEach { result.add(it.address) }
         }
