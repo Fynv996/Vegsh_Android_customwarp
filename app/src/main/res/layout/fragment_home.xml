@@ -198,6 +198,7 @@
                 android:padding="16dp">
 
                 <LinearLayout
+                    android:id="@+id/layoutProtocolRow"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:gravity="center_vertical"
@@ -256,6 +257,12 @@
                             android:textSize="12sp" />
                     </com.google.android.material.button.MaterialButtonToggleGroup>
                 </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/layoutProxyModeBlock"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
 
                 <View
                     android:layout_width="match_parent"
@@ -320,6 +327,7 @@
                     android:text="路由链路：本机 → WARP 最低延迟节点 (WireGuard)"
                     android:textColor="?attr/c_accent_secondary"
                     android:textSize="12sp" />
+                </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
@@ -493,7 +501,7 @@
                             android:clickable="true"
                             android:focusable="true"
                             android:foreground="?attr/selectableItemBackground"
-                            android:text="https://github.com/xiaohang666999/Vegsh_Android"
+                            android:text="https://github.com/Fynv996/Vegsh_Android_customwarp"
                             android:textColor="?attr/c_accent_secondary"
                             android:textSize="11.5sp" />
                     </LinearLayout>

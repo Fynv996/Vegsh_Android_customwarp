@@ -78,11 +78,30 @@ class MainActivity : AppCompatActivity() {
                 else -> false
             }
         }
+        applyBeginnerMode()
     }
 
     override fun onStart() {
         super.onStart()
         VpnRuntimeState.isUiInForeground = true
+    }
+
+    /**
+     * 应用「小白模式 / 高手模式」到界面。
+     *
+     * 小白模式下隐藏底部「出口连接」这一项（VpnGate / Proton / 链式路由的入口），
+     * 同时主界面的传输协议选择、代理模式单选组也一并隐藏（由 HomeFragment 自己处理）。
+     * 这里用 setVisible 而不是从 menu 里删，切回高手模式能原样恢复，菜单顺序也不会乱。
+     */
+    fun applyBeginnerMode() {
+        val beginner = prefsStore.isBeginnerMode()
+        val menu = binding.bottomNav.menu
+        val exitItem = menu.findItem(R.id.nav_vpngate)
+        exitItem?.isVisible = !beginner
+        // 如果当前正停在「出口连接」页而它被隐藏了，退回到首页，避免出现「看不到但还在」的怪状态
+        if (beginner && binding.bottomNav.selectedItemId == R.id.nav_vpngate) {
+            binding.bottomNav.selectedItemId = R.id.nav_home
+        }
     }
 
     override fun onResume() {

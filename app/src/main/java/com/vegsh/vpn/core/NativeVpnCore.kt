@@ -98,7 +98,8 @@ object NativeVpnCore {
             val parsed = gson.fromJson(raw, WarpScanProgress::class.java)
             val dedup = (parsed.nodes ?: emptyList())
                 .distinctBy { it.ip }
-                .sortedWith(compareBy<WarpEndpoint> { it.rttMs }.thenBy { it.ip })
+                // 排序优先看 Google 延迟（真正上网的体验），只有 Google 没测出来时才看握手延迟。
+                .sortedWith(compareBy<WarpEndpoint> { it.sortKeyMs }.thenBy { it.ip })
             parsed.copy(nodes = dedup, found = dedup.size.toLong())
         } catch (_: Throwable) {
             WarpScanProgress()

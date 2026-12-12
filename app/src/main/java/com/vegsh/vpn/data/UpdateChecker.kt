@@ -41,10 +41,10 @@ data class UpdateCheckResult(
 
 object UpdateChecker {
 
-    const val GITHUB_REPO_URL = "https://github.com/xiaohang666999/Vegsh_Android"
-    const val GITHUB_RELEASES_URL = "https://github.com/xiaohang666999/Vegsh_Android/releases"
+    const val GITHUB_REPO_URL = "https://github.com/Fynv996/Vegsh_Android_customwarp"
+    const val GITHUB_RELEASES_URL = "https://github.com/Fynv996/Vegsh_Android_customwarp/releases"
     private const val LATEST_RELEASE_API =
-        "https://api.github.com/repos/xiaohang666999/Vegsh_Android/releases/latest"
+        "https://api.github.com/repos/Fynv996/Vegsh_Android_customwarp/releases/latest"
 
     private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 

@@ -48,6 +48,17 @@ data class WarpEndpoint(
             colo.isNotBlank() -> colo
             else -> ""
         }
+
+    /**
+     * 排序用的综合延迟：优先看 Google 延迟，Google 没测出来时退回握手延迟。
+     * Google 延迟才是「真正上网快不快」的指标，握手只说明节点活着。
+     */
+    val sortKeyMs: Long
+        get() = when {
+            googleRttMs > 0L -> googleRttMs
+            rttMs in 1L..9998L -> rttMs
+            else -> Long.MAX_VALUE
+        }
 }
 
 data class WarpScanRequest(

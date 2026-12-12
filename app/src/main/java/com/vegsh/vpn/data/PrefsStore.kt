@@ -35,11 +35,14 @@ class PrefsStore(context: Context) {
     }
 
     fun getWarpProtocol(): WarpTransportProtocol {
-        val name = prefs.getString(KEY_WARP_PROTOCOL, WarpTransportProtocol.WIREGUARD.name)
+        // 默认传输协议改为 AWG（WireGuard 的混淆变体）。
+        // 注意：这里只换「新装用户 / 未写入过该键」的默认值，
+        // 用户自己选过的协议照旧从 prefs 读，不会被强制改回 AWG。
+        val name = prefs.getString(KEY_WARP_PROTOCOL, WarpTransportProtocol.AWG.name)
         return try {
-            WarpTransportProtocol.valueOf(name ?: WarpTransportProtocol.WIREGUARD.name)
+            WarpTransportProtocol.valueOf(name ?: WarpTransportProtocol.AWG.name)
         } catch (_: Throwable) {
-            WarpTransportProtocol.WIREGUARD
+            WarpTransportProtocol.AWG
         }
     }
 
@@ -323,6 +326,19 @@ class PrefsStore(context: Context) {
         prefs.edit().putString(KEY_THEME, theme.name).apply()
     }
 
+    /**
+     * 小白模式（默认开启）/ 高手模式。
+     *
+     * 小白模式为了「打开就能用、不用选」，会隐藏一批高级入口：
+     * 出口连接页、传输协议选择、代理模式与链式路由，并把协议固定为 AWG、
+     * 模式固定为 WARP 直连。数据不会丢，切回高手模式后原有选择原样回来。
+     */
+    fun isBeginnerMode(): Boolean = prefs.getBoolean(KEY_BEGINNER_MODE, true)
+
+    fun setBeginnerMode(beginner: Boolean) {
+        prefs.edit().putBoolean(KEY_BEGINNER_MODE, beginner).apply()
+    }
+
     fun getLanProxyPort(): Int {
         val p = prefs.getInt(KEY_LAN_PROXY_PORT, DEFAULT_LAN_PROXY_PORT)
         return if (p in 1024..65535) p else DEFAULT_LAN_PROXY_PORT
@@ -357,5 +373,6 @@ class PrefsStore(context: Context) {
         private const val KEY_LAN_PROXY_ENABLED = "lan_proxy_enabled"
         private const val KEY_LAN_PROXY_PORT = "lan_proxy_port"
         private const val KEY_THEME = "app_theme"
+        private const val KEY_BEGINNER_MODE = "beginner_mode"
     }
 }

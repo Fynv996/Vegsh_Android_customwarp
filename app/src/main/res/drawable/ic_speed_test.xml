@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 测速按钮图标：一个速度表指针，用 tint 跟随按钮文字色。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="?attr/colorControlNormal">
+    <path
+        android:fillColor="@android:color/white"
+        android:pathData="M12,4C6.48,4 2,8.48 2,14c0,2.05 0.62,3.96 1.69,5.56C4.1,20.29 4.86,20.6 5.66,20.6h12.68c0.8,0 1.56,-0.31 1.97,-1.04C21.38,17.96 22,16.05 22,14C22,8.48 17.52,4 12,4zM12,6c4.42,0 8,3.58 8,8c0,1.38 -0.36,2.68 -0.98,3.81c-0.13,0.23 -0.37,0.19 -0.55,0.19H5.53c-0.18,0 -0.42,0.04 -0.55,-0.19C4.36,16.68 4,15.38 4,14C4,9.58 7.58,6 12,6z" />
+    <path
+        android:fillColor="@android:color/white"
+        android:pathData="M12,9.5c-0.83,0 -1.5,0.67 -1.5,1.5c0,0.38 0.14,0.72 0.37,0.99l-2.6,3.9c-0.2,0.3 -0.12,0.71 0.18,0.91c0.3,0.2 0.71,0.12 0.91,-0.18l2.6,-3.9c0.02,0 0.03,0 0.04,0c0.83,0 1.5,-0.67 1.5,-1.5S12.83,9.5 12,9.5z" />
+</vector>

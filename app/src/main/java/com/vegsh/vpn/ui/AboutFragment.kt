@@ -19,7 +19,9 @@ import com.vegsh.vpn.data.AppTheme
 import com.vegsh.vpn.data.OpenSourceItem
 import com.vegsh.vpn.data.OpenSourceRegistry
 import com.vegsh.vpn.data.PrefsStore
+import com.vegsh.vpn.data.ProxyMode
 import com.vegsh.vpn.data.UpdateChecker
+import com.vegsh.vpn.data.WarpTransportProtocol
 import com.vegsh.vpn.databinding.FragmentAboutBinding
 import com.vegsh.vpn.databinding.ItemOpenSourceBinding
 import com.vegsh.vpn.vpn.ConnectionState
@@ -53,6 +55,8 @@ class AboutFragment : Fragment() {
         binding.swGoogleConnectivityCheck.setOnCheckedChangeListener { _, checked ->
             store.setGoogleConnectivityCheckEnabled(checked)
         }
+
+        setupBeginnerModeSwitch()
 
         val initialLanEnabled = store.isLanProxyEnabled()
         val initialPort = store.getLanProxyPort()
@@ -161,6 +165,32 @@ class AboutFragment : Fragment() {
                 }
                 .setNegativeButton("取消", null)
                 .show()
+        }
+    }
+
+    private fun setupBeginnerModeSwitch() {
+        val beginner = store.isBeginnerMode()
+        binding.swBeginnerMode.isChecked = beginner
+        binding.tvBeginnerModeDesc.text = if (beginner) {
+            "小白模式已开启：隐藏出口连接、传输协议、代理模式与链式路由，协议固定 AWG，模式固定 WARP 直连"
+        } else {
+            "高手模式：全部高级选项可见，传输协议、代理模式与链式路由都可自行选择"
+        }
+        binding.swBeginnerMode.setOnCheckedChangeListener { _, checked ->
+            store.setBeginnerMode(checked)
+            binding.tvBeginnerModeDesc.text = if (checked) {
+                "小白模式已开启：隐藏出口连接、传输协议、代理模式与链式路由，协议固定 AWG，模式固定 WARP 直连"
+            } else {
+                "高手模式：全部高级选项可见，传输协议、代理模式与链式路由都可自行选择"
+            }
+            // 小白模式要立刻把协议与模式收敛到 AWG / WARP 直连，
+            // 否则界面上隐藏了入口，实际连接用的还是上次残留的链式路由配置。
+            if (checked) {
+                store.setWarpProtocol(WarpTransportProtocol.AWG)
+                store.setProxyMode(ProxyMode.WARP_DIRECT)
+            }
+            // 让主界面与底部导航立刻按新模式重排（隐藏/显示「出口连接」等）
+            (activity as? MainActivity)?.applyBeginnerMode()
         }
     }
 

@@ -64,6 +64,7 @@ class HomeFragment : Fragment() {
 
         setupProtocolSelector()
         setupModeSelector()
+        applyBeginnerModeUi()
         refreshAccountCard()
         refreshProtonCard(store.getProtonAccount(), store.getCachedProtonServers(), store.getSelectedProtonServer())
         refreshTopologyAndPerApp()
@@ -116,6 +117,30 @@ class HomeFragment : Fragment() {
         refreshAccountCard()
         refreshProtonCard(store.getProtonAccount(), store.getCachedProtonServers(), store.getSelectedProtonServer())
         refreshTopologyAndPerApp()
+    }
+
+    /**
+     * 小白模式：把主界面上的高级入口收起来。
+     *
+     * 隐藏「传输协议」整行与「代理模式与链式路由」整块，同时把实际生效的值
+     * 固定成 AWG + WARP 直连——只隐藏控件不改值的话，界面看着简单，
+     * 但连接仍可能走上次残留的链式配置，那就成了假的「小白模式」。
+     */
+    private fun applyBeginnerModeUi() {
+        val beginner = store.isBeginnerMode()
+        binding.layoutProtocolRow.visibility = if (beginner) View.GONE else View.VISIBLE
+        binding.layoutProxyModeBlock.visibility = if (beginner) View.GONE else View.VISIBLE
+        if (beginner) {
+            if (store.getWarpProtocol() != WarpTransportProtocol.AWG) {
+                store.setWarpProtocol(WarpTransportProtocol.AWG)
+            }
+            if (store.getProxyMode() != ProxyMode.WARP_DIRECT) {
+                store.setProxyMode(ProxyMode.WARP_DIRECT)
+            }
+            syncProtocolToggle(WarpTransportProtocol.AWG)
+            syncModeRadioChecked(ProxyMode.WARP_DIRECT)
+            refreshTopologyAndPerApp()
+        }
     }
 
     private fun setupProtocolSelector() {
@@ -421,9 +446,9 @@ class HomeFragment : Fragment() {
             // 未测延迟（9999）的固定节点不参与「最低延迟」挑选
             val measuredWarp = warpNodes.filter { it.hasRtt }
             val bestWarp = if (autoLowest) {
-                measuredWarp.minByOrNull { it.rttMs } ?: warpNodes.firstOrNull()
+                measuredWarp.minByOrNull { it.sortKeyMs } ?: warpNodes.firstOrNull()
             } else {
-                store.getManualWarpNode() ?: measuredWarp.minByOrNull { it.rttMs } ?: warpNodes.firstOrNull()
+                store.getManualWarpNode() ?: measuredWarp.minByOrNull { it.sortKeyMs } ?: warpNodes.firstOrNull()
             }
             when {
                 bestWarp != null -> {

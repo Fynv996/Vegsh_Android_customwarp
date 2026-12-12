@@ -19,6 +19,7 @@ import com.vegsh.vpn.core.NativeVpnCore
 import com.vegsh.vpn.data.PrefsStore
 import com.vegsh.vpn.data.ProxyMode
 import com.vegsh.vpn.data.WarpEndpoint
+import com.vegsh.vpn.data.WarpAccount
 import com.vegsh.vpn.data.WarpGoogleProbeRequest
 import com.vegsh.vpn.data.WarpHandshakeProbeRequest
 import com.vegsh.vpn.data.WireGuardNativeConfig
@@ -52,6 +53,8 @@ class WarpNodesFragment : Fragment() {
 
     /** 全量节点（固定 + 扫描），tab 切换只做视图过滤，不改数据源。 */
     private var allNodes: List<WarpEndpoint> = emptyList()
+    /** 批量测速进行中，防止重复点击 */
+    private var speedTesting: Boolean = false
 
     /** 每个分组各自记住滚动位置，互不干扰。 */
     private val tabScrollPos = IntArray(2)
@@ -160,6 +163,15 @@ class WarpNodesFragment : Fragment() {
         binding.btnStopScan.setOnClickListener {
             WarpScanCoordinator.stopScan(store, warpRepo, allNodes)
         }
+        binding.btnSpeedTest.setOnClickListener { runSpeedTestForCurrentTab() }
+        // 往下滑动列表时把按钮「沉底」只露上半，避免挡住最后几行节点
+        binding.rvWarpNodes.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                if (dy > 0) setSpeedTestButtonHalfHidden(true)
+                else if (dy < 0) setSpeedTestButtonHalfHidden(false)
+            }
+        })
+
         binding.btnAddCustomNode.setOnClickListener { showCustomNodeDialog(null) }
         binding.btnQuickAddFromList.setOnClickListener { pinBestCurrentNode() }
 
@@ -310,13 +322,13 @@ class WarpNodesFragment : Fragment() {
 
     /** 全量节点里延迟最优的 IP（仅统计已测出有效延迟的节点）。 */
     private fun globalLowestIp(): String? =
-        allNodes.filter { it.hasRtt }.minByOrNull { it.rttMs }?.ip
+        allNodes.filter { it.hasRtt }.minByOrNull { it.sortKeyMs }?.ip
 
     /** 一键把当前列表里延迟最优（未固定）的节点固定下来。 */
     private fun pinBestCurrentNode() {
         // 从全量数据里挑，而不是只看当前分组，避免停在「固定节点」页时误判为空
         val candidates = allNodes.filter { !it.custom }
-        val best = candidates.minByOrNull { if (it.rttMs > 0) it.rttMs else Long.MAX_VALUE }
+        val best = candidates.minByOrNull { it.sortKeyMs }
         if (best == null) {
             Toast.makeText(requireContext(), "当前列表暂无可固定的扫描节点，先扫描一次或手动添加", Toast.LENGTH_SHORT).show()
             return
@@ -576,6 +588,145 @@ class WarpNodesFragment : Fragment() {
                 ).show()
             }
         }
+    }
+
+    /**
+     * 测速按钮：只测「当前分组」的节点。
+     *
+     * 固定节点页签 → 只测 custom 节点；扫描节点页签 → 只测扫描结果。
+     * 两边互不影响，结果也分别写回各自的存储。
+     * 已连接时统一用 helper 账号探测，避免和当前隧道抢同一个 WARP 会话密钥。
+     */
+    private fun runSpeedTestForCurrentTab() {
+        if (speedTesting) return
+        val targets = nodesForCurrentTab()
+        if (targets.isEmpty()) {
+            Toast.makeText(requireContext(), "当前分组没有可测速的节点", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val runtime = VpnRuntimeState.snapshot.value
+        val isActive = runtime.state == ConnectionState.CONNECTED ||
+            runtime.state == ConnectionState.CONNECTING
+        speedTesting = true
+        updateSpeedTestButton()
+        val label = if (selectedTab == TAB_PINNED) "固定节点" else "扫描节点"
+        Toast.makeText(requireContext(), "开始测试 $label（共 ${targets.size} 个）…", Toast.LENGTH_SHORT).show()
+
+        viewLifecycleOwner.lifecycleScope.launch {
+            val account = if (isActive) {
+                warpRepo.getOrRegisterHelperAccount().getOrNull() ?: store.getWarpAccount()
+            } else {
+                store.getWarpAccount()
+            }
+            if (account == null || !account.isValid) {
+                speedTesting = false
+                updateSpeedTestButton()
+                if (_binding != null) {
+                    Toast.makeText(requireContext(), "请先在首页注册 WARP 账号后再测速", Toast.LENGTH_SHORT).show()
+                }
+                return@launch
+            }
+
+            var okCount = 0
+            var done = 0
+            for (node in targets) {
+                if (_binding == null) break
+                val result = probeOneNode(account, node)
+                done++
+                if (result != null) {
+                    okCount++
+                    applyProbeResult(result)
+                }
+                if (_binding == null) break
+                updateSpeedTestButton(progress = "测速 $done/${targets.size}")
+            }
+            speedTesting = false
+            updateSpeedTestButton()
+            WarpScanCoordinator.refreshPinned(store)
+            if (_binding != null) {
+                Toast.makeText(
+                    requireContext(),
+                    "测速完成：$okCount/${targets.size} 个节点可用",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    /**
+     * 测单个节点：先握手拿真实网络延迟，再在隧道内探 Google 204。
+     * 返回 null 表示节点不可用（握手失败），调用方据此统计成功数。
+     */
+    private suspend fun probeOneNode(
+        account: WarpAccount,
+        node: WarpEndpoint
+    ): WarpEndpoint? = withContext(Dispatchers.IO) {
+        val handshake = NativeVpnCore.probeWarpHandshakeParsed(
+            WarpHandshakeProbeRequest(
+                privateKey = account.privateKey,
+                peerPublicKey = account.peerPublicKey,
+                endpoint = node.ip,
+                port = node.port,
+                reserved = account.reserved,
+                timeoutMs = 3000,
+                attempts = 2
+            )
+        )
+        if (!handshake.ok) return@withContext null
+        val handshakeRtt = handshake.bestRttMs.coerceAtLeast(1L)
+        val resp = NativeVpnCore.probeWarpGoogle204Parsed(
+            WarpGoogleProbeRequest(
+                warpConfig = WireGuardNativeConfig(
+                    privateKey = account.privateKey,
+                    peerPublicKey = account.peerPublicKey,
+                    endpoint = node.address,
+                    addressV4 = account.addressV4.ifBlank { "172.16.0.2" },
+                    addressV6 = account.addressV6,
+                    reserved = account.reserved,
+                    mtu = 1280
+                ),
+                timeoutMs = 5000
+            )
+        )
+        if (resp.ok) {
+            node.copy(rttMs = handshakeRtt, googleRttMs = resp.rttMs.coerceAtLeast(1L))
+        } else {
+            // 握手通了但隧道内 204 失败：节点可达，如实记录握手延迟、Google 置空
+            node.copy(rttMs = handshakeRtt, googleRttMs = 0L)
+        }
+    }
+
+    /**
+     * 按钮显示状态：
+     *   空闲 → 完整显示，可点
+     *   测速中 → 显示「测速 3/12」并禁用，防止重复触发
+     * 半隐藏状态由 setSpeedTestButtonHalfHidden 单独控制，两者互不影响。
+     */
+    private fun updateSpeedTestButton(progress: String? = null) {
+        val b = _binding ?: return
+        b.btnSpeedTest.isEnabled = !speedTesting
+        b.btnSpeedTest.text = when {
+            speedTesting && progress != null -> progress
+            speedTesting -> "测速中"
+            else -> "测速"
+        }
+    }
+
+    /**
+     * 把测速按钮「沉」到屏幕底部一半，只露出上半截。
+     *
+     * 用 translationY 而不是改 margin：不改布局参数能避免触发重新测量，
+     * 滚动时不会被拖得一顿一顿。位移量取按钮自身高度的一半，
+     * 这样正好只露上半；露出的部分仍可点击（View 的可见区域才响应触摸）。
+     */
+    private fun setSpeedTestButtonHalfHidden(half: Boolean) {
+        val b = _binding ?: return
+        if (b.btnSpeedTest.translationY == 0f && !half) return
+        val halfShift = b.btnSpeedTest.height / 2f
+        b.btnSpeedTest.animate()
+            .translationY(if (half) halfShift else 0f)
+            .setDuration(160L)
+            .start()
     }
 
     private fun extendedRtt(rtt: Long): String = if (rtt < 0) "?" else rtt.toString()

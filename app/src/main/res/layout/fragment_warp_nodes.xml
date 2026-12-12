@@ -294,5 +294,30 @@
             android:textColor="?attr/c_text_muted"
             android:textSize="12sp"
             android:visibility="gone" />
+
+        <!--
+          测速按钮：浮在列表右下角。
+          默认贴底显示完整按钮；列表往下滑动时自动「沉底」，只露上半部分，
+          这样不会盖住最后两行节点，点一下仍然能测速。
+        -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnSpeedTest"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="wrap_content"
+            android:layout_height="44dp"
+            android:layout_gravity="bottom|end"
+            android:layout_marginEnd="10dp"
+            android:layout_marginBottom="10dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:minWidth="0dp"
+            android:paddingHorizontal="16dp"
+            android:text="测速"
+            android:textSize="13sp"
+            app:cornerRadius="22dp"
+            app:icon="@drawable/ic_speed_test"
+            app:iconGravity="textStart"
+            app:iconPadding="6dp"
+            app:iconSize="18dp" />
     </FrameLayout>
 </LinearLayout>

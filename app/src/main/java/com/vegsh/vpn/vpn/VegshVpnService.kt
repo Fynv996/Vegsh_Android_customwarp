@@ -201,12 +201,12 @@ class VegshVpnService : VpnService() {
             // 用户固定的自定义节点优先参与握手探测，排在最前面
             scannedNodes
                 .filter { it.custom }
-                .sortedBy { if (it.rttMs > 0) it.rttMs else Long.MAX_VALUE }
+                .sortedBy { it.sortKeyMs }
                 .forEach { addUnique(it) }
             // 其余扫描节点按延迟从低到高补齐
             scannedNodes
                 .filter { !it.custom }
-                .sortedBy { if (it.rttMs > 0) it.rttMs else Long.MAX_VALUE }
+                .sortedBy { it.sortKeyMs }
                 .forEach { addUnique(it) }
 
             // Safe Cloudflare fallback endpoints so auto-failover always has backups
@@ -1040,7 +1040,18 @@ class VegshVpnService : VpnService() {
         if (perAppMode == PerAppMode.SMART_SPLIT) {
             addSmartSplitRoutes(builder)
         }
-        for (dns in dnsServers) {
+        // 智能分流下 DNS 也参与分流：
+        // 国外 DNS（1.1.1.1 等）是国外 IP，会走隧道 -> 不会被国内 DNS 污染；
+        // 国内 DNS（223.5.5.5 / 119.29.29.29）不在隧道路由表里，直连本机 -> 就近解析。
+        // 说明：按「域名」做 DNS 分流做不到。tun 的 fd 已经交给 native 内核读包，
+        // Kotlin 层收不到 DNS 报文；而 VpnService 只能下发 DNS 服务器 IP，
+        // 没有「某域名走某个 DNS」的接口。所以这里按「DNS 服务器本身的 IP 归属」分流。
+        val effectiveDns = if (perAppMode == PerAppMode.SMART_SPLIT) {
+            smartSplitDnsServers(dnsServers)
+        } else {
+            dnsServers
+        }
+        for (dns in effectiveDns) {
             try {
                 builder.addDnsServer(dns)
             } catch (_: Throwable) {
@@ -1090,6 +1101,30 @@ class VegshVpnService : VpnService() {
                 safeDisallow(builder, packageName)
             }
         }
+    }
+
+    /**
+     * 智能分流用的 DNS 列表：国外 DNS 在前（走隧道防污染），国内 DNS 在后（直连兜底）。
+     *
+     * 顺序很关键：Android 会优先使用靠前的 DNS。国外 DNS 排前面，
+     * 才能保证 google / youtube 这类被污染的域名解析出真实地址；
+     * 国内 DNS 留在后面兜底，国外 DNS 不可达时国内站点仍能正常解析。
+     *
+     * 为什么能做到「国内 DNS 走本机」：DNS 报文本身就是发往某个 IP 的普通 UDP 包，
+     * 走不走隧道取决于该 IP 在不在隧道路由表里。
+     * 223.5.5.5 / 119.29.29.29 属于 CN 段，不在路由表里 -> 自动直连本机网络。
+     * 1.1.1.1 / 8.8.8.8 属于国外段 -> 在路由表里 -> 走节点。
+     */
+    private fun smartSplitDnsServers(base: List<String>): List<String> {
+        val merged = LinkedHashSet<String>()
+        // 国外 DNS：走隧道，防污染，优先使用
+        merged.add("1.1.1.1")
+        merged.add("8.8.8.8")
+        merged.addAll(base)
+        // 国内 DNS：直连本机，兜底
+        merged.add("223.5.5.5")
+        merged.add("119.29.29.29")
+        return merged.toList()
     }
 
     /**
