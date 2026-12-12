@@ -56,6 +56,15 @@ class AboutFragment : Fragment() {
             store.setGoogleConnectivityCheckEnabled(checked)
         }
 
+        // 智能分流优先用国内 DNS（默认开）。改完需要重连才生效，因为 DNS 是建立隧道时下发的。
+        binding.swSmartSplitCnDnsFirst.isChecked = store.isSmartSplitCnDnsFirst()
+        binding.swSmartSplitCnDnsFirst.setOnCheckedChangeListener { _, checked ->
+            store.setSmartSplitCnDnsFirst(checked)
+            if (VpnRuntimeState.snapshot.value.state == ConnectionState.CONNECTED) {
+                Toast.makeText(requireContext(), "已保存，重连后生效", Toast.LENGTH_SHORT).show()
+            }
+        }
+
         setupBeginnerModeSwitch()
 
         val initialLanEnabled = store.isLanProxyEnabled()

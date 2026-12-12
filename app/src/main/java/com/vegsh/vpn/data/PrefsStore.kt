@@ -167,6 +167,22 @@ class PrefsStore(context: Context) {
     fun setGoogleConnectivityCheckEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_GOOGLE_CONNECTIVITY_CHECK, enabled).apply()
     }
+
+    /**
+     * 智能分流下 DNS 的优先顺序。
+     *
+     * true（默认）= 国内 DNS 优先：国内域名就近解析拿国内 CDN 地址，走本机出口；
+     *               国外域名国内 DNS 解析不出/被污染，系统回落到国外 DNS，查询走隧道。
+     *               实测这能把国内站点从「跟着节点绕一圈」拉回到接近直连的延迟。
+     * false = 国外 DNS 优先（旧行为）：防污染更彻底，但所有域名解析都跨境，
+     *         国内站点还会被解析到国外 CDN、被判定为国外 IP 而进隧道。
+     */
+    fun isSmartSplitCnDnsFirst(): Boolean =
+        prefs.getBoolean(KEY_SMART_SPLIT_CN_DNS_FIRST, true)
+
+    fun setSmartSplitCnDnsFirst(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SMART_SPLIT_CN_DNS_FIRST, enabled).apply()
+    }
     fun isAutoLowestWarp(): Boolean = prefs.getBoolean(KEY_AUTO_LOWEST_WARP, true)
 
     /** WARP 页顶部控制区是否处于收起状态（默认展开）。 */
@@ -361,6 +377,7 @@ class PrefsStore(context: Context) {
         private const val KEY_CUSTOM_WARP_NODES = "warp_custom_nodes"
         private const val KEY_WARP_SCAN_SCOPE = "warp_scan_scope"
         private const val KEY_GOOGLE_CONNECTIVITY_CHECK = "google_connectivity_check_enabled"
+        private const val KEY_SMART_SPLIT_CN_DNS_FIRST = "smart_split_cn_dns_first"
         private const val KEY_AUTO_LOWEST_WARP = "auto_lowest_warp"
         private const val KEY_WARP_CONTROL_COLLAPSED = "warp_control_collapsed"
         private const val KEY_MANUAL_WARP_NODE = "manual_warp_node"

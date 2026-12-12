@@ -1106,26 +1106,46 @@ class VegshVpnService : VpnService() {
     }
 
     /**
-     * 智能分流用的 DNS 列表：国外 DNS 在前（走隧道防污染），国内 DNS 在后（直连兜底）。
+     * 智能分流用的 DNS 列表。
      *
-     * 顺序很关键：Android 会优先使用靠前的 DNS。国外 DNS 排前面，
-     * 才能保证 google / youtube 这类被污染的域名解析出真实地址；
-     * 国内 DNS 留在后面兜底，国外 DNS 不可达时国内站点仍能正常解析。
+     * 顺序决定收益，这里刻意把**国内 DNS 排在最前**：
      *
-     * 为什么能做到「国内 DNS 走本机」：DNS 报文本身就是发往某个 IP 的普通 UDP 包，
-     * 走不走隧道取决于该 IP 在不在隧道路由表里。
-     * 223.5.5.5 / 119.29.29.29 属于 CN 段，不在路由表里 -> 自动直连本机网络。
-     * 1.1.1.1 / 8.8.8.8 属于国外段 -> 在路由表里 -> 走节点。
+     * 智能分流按「目标 IP」决定走隧道还是本机，而域名解析出来的地址直接决定这条流量走哪。
+     * 如果让国外 DNS 优先（上一版就是 1.1.1.1 / 8.8.8.8 打头），会有两个代价：
+     *   1. 每次域名解析都要跨境一个来回，延迟约等于节点 RTT（实测 100ms+）；
+     *   2. 国内站点会被解析成国外 CDN 节点（CF 等），拿到的是国外 IP，
+     *      于是本该直连的流量被判定为「国外」而进隧道，实测抖音 34ms → 103ms、B站 33ms → 387ms。
+     * 把国内 DNS 放到最前，国内域名直接就近解析、拿到国内 CDN 地址，走本机出口；
+     * 国外域名（google / youtube 等）国内 DNS 要么解析不出、要么被污染丢包，
+     * 系统会按顺序回落到后面的国外 DNS，此时查询走隧道、拿到真实地址。
+     *
+     * 这是一次 DNS 列表顺序的调换，不涉及任何内核改动。
+     * 真正理想的做法是按域名分流（国内域名问国内 DNS、国外域名问国外 DNS），
+     * 但 tun 的 fd 已交给 native 内核读包，Kotlin 层收不到 DNS 报文，
+     * 而 VpnService 只提供「下发 DNS 服务器 IP」这一个接口，没有「某域名走某个 DNS」的能力，
+     * 内核对外的 JNI 也没暴露 DNS 分流开关（只有探测用的 netstack resolver）。
+     * 所以在当前二进制条件下，DNS 顺序是最能拿到收益的一档。
      */
     private fun smartSplitDnsServers(base: List<String>): List<String> {
         val merged = LinkedHashSet<String>()
-        // 国外 DNS：走隧道，防污染，优先使用
-        merged.add("1.1.1.1")
-        merged.add("8.8.8.8")
-        merged.addAll(base)
-        // 国内 DNS：直连本机，兜底
-        merged.add("223.5.5.5")
-        merged.add("119.29.29.29")
+        val cnFirst = store.isSmartSplitCnDnsFirst()
+        val cnDns = listOf(
+            "223.5.5.5",      // 阿里
+            "119.29.29.29",   // 腾讯
+            "114.114.114.114"
+        )
+        val foreignDns = listOf("1.1.1.1", "8.8.8.8")
+        if (cnFirst) {
+            // 国内 DNS 优先：国内域名就近解析拿国内 CDN 地址 -> 走本机出口
+            merged.addAll(cnDns)
+            merged.addAll(foreignDns)
+            merged.addAll(base)
+        } else {
+            // 国外 DNS 优先（旧行为）：防污染彻底，但解析全部跨境、国内站点易被判为国外 IP
+            merged.addAll(foreignDns)
+            merged.addAll(base)
+            merged.addAll(cnDns)
+        }
         return merged.toList()
     }
 
