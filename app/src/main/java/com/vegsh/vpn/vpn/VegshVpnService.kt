@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.IpPrefix
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -47,6 +48,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.net.InetAddress
 import java.util.concurrent.atomic.AtomicLong
 
 class VegshVpnService : VpnService() {
@@ -56,6 +58,12 @@ class VegshVpnService : VpnService() {
     private lateinit var warpRepo: WarpRepository
 
     private val connectionEpoch = AtomicLong(0L)
+
+    /** 国内网段 -> IpPrefix 的缓存，见 cnExcludedPrefixes()。 */
+    private val cnPrefixesLock = Any()
+
+    @Volatile
+    private var cnPrefixesCache: List<IpPrefix>? = null
 
     @Volatile
     private var statsJob: Job? = null
@@ -1018,33 +1026,39 @@ class VegshVpnService : VpnService() {
             .addAddress(ipv4, 32)
 
         val perAppMode = store.getPerAppMode()
-        // 智能分流不路由 0.0.0.0/0，改为只把「国外网段」路由进隧道：
-        // 隧道里没有匹配到路由的流量（国内 IP、内网、局域网）会自动落到系统默认网络，
-        // 也就是走本机自己的网络出口，不需要内核参与判断。
-        if (perAppMode != PerAppMode.SMART_SPLIT) {
-            builder.addRoute("0.0.0.0", 0)
-        }
+        val smartSplit = perAppMode == PerAppMode.SMART_SPLIT
+        // 智能分流分两步走，先「全量收进隧道」，再「把国内段从隧道里减掉」：
+        //   1. addRoute("0.0.0.0", 0) + addRoute("::", 0) 把全部流量都塞进隧道；
+        //   2. excludeRoute() 逐条减掉国内网段（CN v4 5499 条 + CN v6 2020 条）。
+        // 被 excludeRoute 掉的网段不进隧道，Android 交给系统默认网络，走本机真实出口。
+        //
+        // 为什么反过来做（旧版是「只加国外段」）：
+        //   旧版依赖「隧道里没有匹配路由就回落系统默认网络」，但 IPv4 国外补集只覆盖
+        //   78.22% 的地址空间，漏掉的那些段行为不可预期；IPv6 更是完全没接管，
+        //   在 IPv6 网络下国外站点的 AAAA 记录直接裸奔出墙——这是「智能分流一开，
+        //   国外好多连不上」的主因。
+        //   excludeRoute 从 API 21 起可用，优先级高于 addRoute，minSdk 24 满足，
+        //   翻转之后 IPv6 也被覆盖，且不再存在漏段。
+        //
+        // 注意：全量路由 + excludeRoute 是两种模式共用的底座，
+        // 差别只在于智能分流会多挂一张国内段排除表（见 addSmartSplitExcludedRoutes）。
+        builder.addRoute("0.0.0.0", 0)
         if (ipv6.isNotBlank()) {
             try {
-                // 智能分流下 IPv6 有意完全不接管：
-                // IPv6 地址空间是 2^128，没法像 IPv4 那样算出「CN 的补集」表，
-                // 若照样把 ::/0 路由进隧道，国内网站走 IPv6 时也会从节点出去（看到国外 IP），
-                // 反而违背「国内走本机、国外走节点」的初衷。
-                // 所以智能分流让 IPv6 完全留在系统默认网络，隧道只管 IPv4 的国外段。
-                if (perAppMode != PerAppMode.SMART_SPLIT) {
-                    builder.addAddress(ipv6, 128)
-                    builder.addRoute("::", 0)
-                }
+                // IPv6 一律接管。旧版在智能分流下有意不接管 IPv6，理由是「2^128 枚举不出
+                // CN 补集」，但换成「全量 + excludeRoute」之后这个理由不再成立。
+                builder.addAddress(ipv6, 128)
+                builder.addRoute("::", 0)
             } catch (_: Throwable) {
                 // Ignore if device/kernel rejects IPv6 address
             }
         }
-        if (perAppMode == PerAppMode.SMART_SPLIT) {
-            addSmartSplitRoutes(builder)
+        if (smartSplit) {
+            addSmartSplitExcludedRoutes(builder)
         }
         // 智能分流下 DNS 也参与分流：
         // 国外 DNS（1.1.1.1 等）是国外 IP，会走隧道 -> 不会被国内 DNS 污染；
-        // 国内 DNS（223.5.5.5 / 119.29.29.29）不在隧道路由表里，直连本机 -> 就近解析。
+        // 国内 DNS（223.5.5.5 / 119.29.29.29）被 excludeRoute 掉了，不进隧道 -> 直连本机、就近解析。
         // 说明：按「域名」做 DNS 分流做不到。tun 的 fd 已经交给 native 内核读包，
         // Kotlin 层收不到 DNS 报文；而 VpnService 只能下发 DNS 服务器 IP，
         // 没有「某域名走某个 DNS」的接口。所以这里按「DNS 服务器本身的 IP 归属」分流。
@@ -1150,30 +1164,125 @@ class VegshVpnService : VpnService() {
     }
 
     /**
-     * 智能分流：只把「不属于中国大陆」的 IPv4 网段加进隧道路由。
+     * 智能分流：把国内网段从隧道里「减掉」，让它们走本机真实出口。
      *
-     * 一次 addRoute 的调用条数接近 1.2 万，逐个 try 太慢也没必要：
+     * 与旧版 addSmartSplitRoutes 的区别：
+     *   旧版是 addRoute 国外补集（12052 条 IPv4），靠「无匹配则回落系统网络」实现国内直连；
+     *   新版是 addRoute 全量 + excludeRoute 国内段（5499 条 v4 + 2020 条 v6 = 7519 条）。
+     *   新版同时覆盖 IPv6，且不存在「补集漏段」问题。
+     *
+     * excludeRoute 需要 IpPrefix 对象（API 21+），不能用 (address, prefixLength) 重载。
      * 参数是纯 ASCII 的 "a.b.c.d/len" 字符串，正常情况下不会抛异常；
-     * 这里仍然包一层 try，并对失败计数，避免个别异常拖垮整个连接流程。
+     * 这里仍包一层 try 并对失败计数，避免个别异常拖垮整个连接流程。
      */
-    private fun addSmartSplitRoutes(builder: Builder) {
-        val routes = SmartSplitRoutes.routes()
+    private fun addSmartSplitExcludedRoutes(builder: Builder) {
+        val prefixes = cnExcludedPrefixes()
+        var ok = 0
         var failed = 0
-        for (cidr in routes) {
+
+        // 先排国内段
+        for (prefix in prefixes) {
             try {
-                val slash = cidr.indexOf('/')
-                if (slash <= 0) continue
-                val address = cidr.substring(0, slash)
-                val prefix = cidr.substring(slash + 1).toIntOrNull() ?: continue
-                builder.addRoute(address, prefix)
+                builder.excludeRoute(prefix)
+                ok++
             } catch (_: Throwable) {
                 failed++
             }
         }
+
+        // 再排内网 / 回环 / 链路本地 / 组播 / CGNAT
+        // 全量路由会把它们也收进隧道，不排除的话连上 VPN 后局域网就访问不到了。
+        for (prefix in SPECIAL_PREFIXES) {
+            try {
+                builder.excludeRoute(prefix)
+                ok++
+            } catch (_: Throwable) {
+                failed++
+            }
+        }
+
         if (failed > 0) {
-            Log.w(TAG, "智能分流：$failed 条路由加入失败（共 ${routes.size} 条）")
+            Log.w(TAG, "智能分流：$failed 条网段排除失败（成功 $ok 条 / 共 ${prefixes.size + SPECIAL_PREFIXES.size} 条）")
         } else {
-            Log.i(TAG, "智能分流：已加入 ${routes.size} 条国外路由，国内流量按系统默认网络直连")
+            Log.i(
+                TAG,
+                "智能分流：已排除 $ok 条网段" +
+                    "（国内 IPv4 ${SmartSplitRoutes.CN_V4_COUNT} + 国内 IPv6 ${SmartSplitRoutes.CN_V6_COUNT}" +
+                    " + 内网/保留 ${SPECIAL_PREFIXES.size}），其余全部走隧道"
+            )
+        }
+    }
+
+    /**
+     * 内网、回环、链路本地、组播、运营商级 NAT 等「绝对不该进隧道」的网段。
+     *
+     * 旧方案（只 addRoute 国外补集）在生成数据时就把这些段剔除了，所以它们天然不在路由表里。
+     * 新方案是 addRoute("0.0.0.0", 0) 全量收进隧道，如果不显式排除，
+     * 访问 192.168.1.1（路由器管理页）、打印机的 10.x 地址、或者链路上的组播都会被送进隧道，
+     * 表现为「连上 VPN 后局域网就废了」。所以这里必须逐条 excludeRoute。
+     *
+     * 100.64.0.0/10 是运营商级 NAT 段（CGNAT），国内移动网络大量使用，同样不能进隧道。
+     */
+    private val SPECIAL_PREFIXES: List<IpPrefix> by lazy {
+        val cidrs = listOf(
+            // IPv4
+            "0.0.0.0/8",          // 本网络
+            "10.0.0.0/8",         // 私有 A
+            "100.64.0.0/10",      // 运营商级 NAT (CGNAT)
+            "127.0.0.0/8",        // 回环
+            "169.254.0.0/16",     // 链路本地
+            "172.16.0.0/12",      // 私有 B
+            "192.168.0.0/16",     // 私有 C
+            "224.0.0.0/4",        // 组播
+            "240.0.0.0/4",        // 保留 + 广播
+            // IPv6
+            "::1/128",            // 回环
+            "fe80::/10",          // 链路本地
+            "fc00::/7",           // 唯一本地地址 (ULA)
+            "ff00::/8"            // 组播
+        )
+        val out = ArrayList<IpPrefix>(cidrs.size)
+        for (c in cidrs) {
+            toPrefix(c)?.let { out.add(it) }
+        }
+        out
+    }
+
+    /**
+     * 国内网段 -> IpPrefix 的转换结果。
+     *
+     * 7519 条 CIDR 每次重连都转一遍没必要（InetAddress.getByName 对 IPv6 还要走解析路径），
+     * 这里缓存一次，整个进程生命周期复用。
+     */
+    private fun cnExcludedPrefixes(): List<IpPrefix> {
+        cnPrefixesCache?.let { return it }
+        synchronized(cnPrefixesLock) {
+            cnPrefixesCache?.let { return it }
+            val list = ArrayList<IpPrefix>(SmartSplitRoutes.TOTAL_COUNT)
+            var bad = 0
+            for (cidr in SmartSplitRoutes.cnV4()) {
+                val p = toPrefix(cidr)
+                if (p != null) list.add(p) else bad++
+            }
+            for (cidr in SmartSplitRoutes.cnV6()) {
+                val p = toPrefix(cidr)
+                if (p != null) list.add(p) else bad++
+            }
+            if (bad > 0) Log.w(TAG, "智能分流：$bad 条 CIDR 解析失败，已跳过")
+            cnPrefixesCache = list
+            return list
+        }
+    }
+
+    private fun toPrefix(cidr: String): IpPrefix? {
+        return try {
+            val slash = cidr.indexOf('/')
+            if (slash <= 0) return null
+            val address = cidr.substring(0, slash)
+            val prefix = cidr.substring(slash + 1).toIntOrNull() ?: return null
+            IpPrefix(InetAddress.getByName(address), prefix)
+        } catch (_: Throwable) {
+            null
         }
     }
 
