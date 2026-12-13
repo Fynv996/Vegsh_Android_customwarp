@@ -68,6 +68,24 @@ class VegshVpnService : VpnService() {
     @Volatile
     private var statsJob: Job? = null
 
+    /**
+     * 智能分流用的进程内 DNS 分流代理（第 18 项）。
+     *
+     * 只在两种条件下启用：智能分流模式 + 成功绑上 127.0.0.1:53。
+     * 两者缺一则保持 null，行为与 v1.5.1 完全一致（走 smartSplitDnsServers 的多 DNS 列表）。
+     */
+    @Volatile
+    private var dnsSplitProxy: DnsSplitProxy? = null
+
+    /**
+     * 当前隧道对应的 VPN 网络。
+     *
+     * 用途只有一个：给 DNS 分流代理里「国外域名」那几个查询 socket 做 bindSocket，
+     * 让它们进隧道拿到未被污染的真实地址。不影响本应用其它连接，也不影响内核出站。
+     */
+    @Volatile
+    private var activeVpnNetwork: android.net.Network? = null
+
     @Volatile
     private var healthMonitorJob: Job? = null
 
@@ -145,6 +163,7 @@ class VegshVpnService : VpnService() {
         }
 
         // Tear down any previous active tunnel cleanly before starting a new connection
+        stopDnsSplitProxy()
         NativeVpnCore.stopLanProxySafe()
         runCatching { NativeVpnCore.stopVpn() }
         runCatching {
@@ -1057,15 +1076,36 @@ class VegshVpnService : VpnService() {
             addSmartSplitExcludedRoutes(builder)
         }
         // 智能分流下 DNS 也参与分流：
-        // 国外 DNS（1.1.1.1 等）是国外 IP，会走隧道 -> 不会被国内 DNS 污染；
-        // 国内 DNS（223.5.5.5 / 119.29.29.29）被 excludeRoute 掉了，不进隧道 -> 直连本机、就近解析。
-        // 说明：按「域名」做 DNS 分流做不到。tun 的 fd 已经交给 native 内核读包，
-        // Kotlin 层收不到 DNS 报文；而 VpnService 只能下发 DNS 服务器 IP，
-        // 没有「某域名走某个 DNS」的接口。所以这里按「DNS 服务器本身的 IP 归属」分流。
-        val effectiveDns = if (perAppMode == PerAppMode.SMART_SPLIT) {
-            smartSplitDnsServers(dnsServers)
-        } else {
-            dnsServers
+        //
+        // v1.5.1 的做法是「下发一串 DNS，国内放前面靠系统顺序回退」，但它不成立：
+        // 国内 DNS 对被污染的域名返回的不是超时，而是一个假 A 记录，系统看到有结果就不回退，
+        // 于是假 IP 被判成「国外」进隧道 -> 连假服务器 -> 超时。
+        // 这就是 Google / YouTube / ChatGPT / X 等 14 个站点超时的原因。
+        //
+        // v1.5.2 改为**按域名分流**：在进程内起一个 DNS 代理（DnsSplitProxy），
+        // 把 addDnsServer 指向 127.0.0.1，由它按域名把查询派给国内组 / 国外组。
+        // DNS 服务器地址本来就是 VpnService 自己下发的，所以这一步不需要内核配合。
+        //
+        // 代理启动成功（绑上 53）才启用；绑不上 53 就退回 v1.5.1 的多 DNS 列表，行为不变。
+        val smartSplitDns = if (smartSplit) startDnsSplitProxyIfPossible() else null
+        val effectiveDns = when {
+            // 代理优先；后面跟的 1.1.1.1 / 8.8.8.8 是**兜底**，不是分流。
+            // 为什么必须留兜底：一旦代理自身出问题（无应答 / 绑隧道失败），
+            // 只下发 127.0.0.1 会让整台设备 DNS 全挂，那比 v1.5.1 还差。
+            // 兜底这两台走的是客户端应用的 socket，在智能分流下会进隧道，
+            // 因此拿到的是干净结果，不会像国内 DNS 那样返回污染地址。
+            smartSplitDns != null -> listOf("127.0.0.1") + SMART_SPLIT_FOREIGN_DNS
+            perAppMode == PerAppMode.SMART_SPLIT -> smartSplitDnsServers(dnsServers)
+            else -> dnsServers
+        }
+        if (smartSplitDns != null) {
+            Log.i(
+                TAG,
+                "DNS 按域名分流已启用：127.0.0.1:${smartSplitDns.localPort}，" +
+                    "国内 ${smartSplitDnsCn()} / 国外 ${smartSplitDnsForeign()}（国外组绑定隧道网络）"
+            )
+        } else if (smartSplit) {
+            Log.w(TAG, "DNS 分流代理未能绑上 127.0.0.1:53，退回多 DNS 列表方案")
         }
         for (dns in effectiveDns) {
             try {
@@ -1120,26 +1160,135 @@ class VegshVpnService : VpnService() {
     }
 
     /**
-     * 智能分流用的 DNS 列表。
+     * 退回方案：智能分流下发的多 DNS 列表（仅在 DNS 分流代理无法启用时使用）。
      *
-     * 顺序决定收益，这里刻意把**国内 DNS 排在最前**：
-     *
-     * 智能分流按「目标 IP」决定走隧道还是本机，而域名解析出来的地址直接决定这条流量走哪。
-     * 如果让国外 DNS 优先（上一版就是 1.1.1.1 / 8.8.8.8 打头），会有两个代价：
-     *   1. 每次域名解析都要跨境一个来回，延迟约等于节点 RTT（实测 100ms+）；
-     *   2. 国内站点会被解析成国外 CDN 节点（CF 等），拿到的是国外 IP，
-     *      于是本该直连的流量被判定为「国外」而进隧道，实测抖音 34ms → 103ms、B站 33ms → 387ms。
-     * 把国内 DNS 放到最前，国内域名直接就近解析、拿到国内 CDN 地址，走本机出口；
-     * 国外域名（google / youtube 等）国内 DNS 要么解析不出、要么被污染丢包，
-     * 系统会按顺序回落到后面的国外 DNS，此时查询走隧道、拿到真实地址。
-     *
-     * 这是一次 DNS 列表顺序的调换，不涉及任何内核改动。
-     * 真正理想的做法是按域名分流（国内域名问国内 DNS、国外域名问国外 DNS），
-     * 但 tun 的 fd 已交给 native 内核读包，Kotlin 层收不到 DNS 报文，
-     * 而 VpnService 只提供「下发 DNS 服务器 IP」这一个接口，没有「某域名走某个 DNS」的能力，
-     * 内核对外的 JNI 也没暴露 DNS 分流开关（只有探测用的 netstack resolver）。
-     * 所以在当前二进制条件下，DNS 顺序是最能拿到收益的一档。
+     * 顺序仍然把国内 DNS 放前面，因为这一路只负责国内域名就近解析；
+     * 但必须说清它**不能**解决污染：国内 DNS 对被污染的域名返回假 A 记录而不是失败，
+     * 系统看到有结果就不会回退，所以国外域名照样会拿到假 IP。
+     * 真正的解法是按域名分流，见 DnsSplitProxy。
      */
+private fun smartSplitDnsServers(base: List<String>): List<String> {
+        val merged = LinkedHashSet<String>()
+        val cnFirst = store.isSmartSplitCnDnsFirst()
+        if (cnFirst) {
+            merged.addAll(SMART_SPLIT_CN_DNS)
+            merged.addAll(SMART_SPLIT_FOREIGN_DNS)
+            merged.addAll(base)
+        } else {
+            merged.addAll(SMART_SPLIT_FOREIGN_DNS)
+            merged.addAll(base)
+            merged.addAll(SMART_SPLIT_CN_DNS)
+        }
+        return merged.toList()
+    }
+
+    private fun smartSplitDnsCn(): String = SMART_SPLIT_CN_DNS.joinToString(",")
+
+    private fun smartSplitDnsForeign(): String = SMART_SPLIT_FOREIGN_DNS.joinToString(",")
+
+
+    /**
+     * 启动 DNS 按域名分流代理；已启动则复用。
+     *
+     * 返回非 null 表示可用：此时 addDnsServer 会指向 127.0.0.1，由代理接管全部分流。
+     * 返回 null 表示不可用（非智能分流 / 绑不上 53），调用方退回多 DNS 列表。
+     */
+    private fun startDnsSplitProxyIfPossible(): DnsSplitProxy? {
+        dnsSplitProxy?.let { if (it.localPort > 0) return it }
+        // 国外查询靠 socket 级 bindSocket 进隧道，不做任何路由 / LAN 代理层面的改动。
+        refreshActiveVpnNetwork()
+        return try {
+            val proxy = DnsSplitProxy(
+                cnServers = SMART_SPLIT_CN_DNS,
+                foreignServers = SMART_SPLIT_FOREIGN_DNS,
+                vpnSocketBinder = { socket -> bindSocketToVpn(socket) }
+            )
+            val port = proxy.start(DnsSplitProxy.DNS_PORT)
+            if (port != DnsSplitProxy.DNS_PORT) {
+                // 绑不上 53 就没法当 DNS 服务器（addDnsServer 不带端口），放弃启用
+                proxy.stop()
+                dnsSplitProxy = null
+                Log.w(TAG, "DNS 代理只能绑到 $port 而非 53，不启用按域名分流")
+                null
+            } else {
+                dnsSplitProxy = proxy
+                proxy
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "DNS 分流代理启动失败：${t.message}")
+            null
+        }
+    }
+
+    /** 停掉 DNS 分流代理。切网 / 断开 / 失败路径都要调用，避免残留占着 53。 */
+    private fun stopDnsSplitProxy() {
+        val p = dnsSplitProxy ?: return
+        dnsSplitProxy = null
+        runCatching { Log.i(TAG, p.statsLine()) }
+        runCatching { p.stop() }
+    }
+
+    /**
+     * 把一个 UDP socket 绑到当前 VPN 网络，让它发出的包写进 tun、由内核从隧道送出。
+     *
+     * 为什么必须这样做：智能分流用 addDisallowedApplication 把本应用排除在 VPN 之外，
+     * 本进程的 socket 默认一律走物理网络。国外 DNS 若直接发出去必然被污染
+     * （实测 223.5.5.5 对 www.google.com 返回 185.45.5.35 这个假地址）。
+     * 只有把这个 socket 显式绑到 VPN 网络上，包才会进隧道、由内核从节点发出。
+     *
+     * 与「把本应用从排除列表拿掉」的区别：这里只影响**这一个 socket**，
+     * 内核自身的出站 socket 与本应用其它连接统统不受影响，因此不存在
+     * 「内核 socket 绕回 tun 形成自环」的风险。
+     *
+     * 返回 false 表示当前没有可用隧道，调用方应当放弃这条查询而不是退回直连
+     * —— 直连拿到的假地址会让上层以为解析成功，比失败更糟。
+     */
+    private fun bindSocketToVpn(socket: java.net.DatagramSocket): Boolean {
+        val cached = activeVpnNetwork
+        if (cached != null && tryBindSocket(socket, cached)) return true
+        // 缓存不可用有两种常见原因：
+        //   1. 首次查询发生在 establish() 完成之前，当时还扫不到 VPN 网络；
+        //   2. 断线重连后 Network 对象已换，旧对象 bindSocket 会直接抛异常。
+        // 两种情况都靠「强制重扫一次 + 重试」解决，不能只靠首次缓存的结论。
+        activeVpnNetwork = null
+        refreshActiveVpnNetwork(force = true)
+        val fresh = activeVpnNetwork ?: return false
+        if (fresh === cached) return false
+        return tryBindSocket(socket, fresh)
+    }
+
+    private fun tryBindSocket(socket: java.net.DatagramSocket, net: android.net.Network): Boolean =
+        try {
+            net.bindSocket(socket)
+            true
+        } catch (t: Throwable) {
+            if (Log.isLoggable(TAG, Log.DEBUG)) {
+                Log.d(TAG, "bindSocket 到 $net 失败：${t.message}")
+            }
+            false
+        }
+
+    /**
+     * 取当前隧道对应的 Network 对象并缓存。
+     *
+     * 只用于给 DNS 代理的国外查询 socket 做 bindSocket（见 bindSocketToVpn）。
+     */
+    private fun refreshActiveVpnNetwork(force: Boolean = false) {
+        if (activeVpnNetwork != null && !force) return
+        try {
+            val cm = getSystemService(android.content.Context.CONNECTIVITY_SERVICE)
+                as? android.net.ConnectivityManager ?: return
+            for (n in cm.allNetworks) {
+                val caps = cm.getNetworkCapabilities(n) ?: continue
+                if (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) {
+                    activeVpnNetwork = n
+                    return
+                }
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
     private fun smartSplitDnsServers(base: List<String>): List<String> {
         val merged = LinkedHashSet<String>()
         val cnFirst = store.isSmartSplitCnDnsFirst()
@@ -1544,6 +1693,7 @@ class VegshVpnService : VpnService() {
 
         // Abort native Go handshake & tear down tunnel off the Main Thread
         serviceScope.launch(Dispatchers.IO) {
+            stopDnsSplitProxy()
             NativeVpnCore.stopLanProxySafe()
             runCatching { NativeVpnCore.cancelWarpScan() }
             runCatching { NativeVpnCore.stopVpn() }
@@ -1570,6 +1720,7 @@ class VegshVpnService : VpnService() {
         cancelHealthAlertNotification()
         // Never block Main Thread on destroy
         Thread {
+            stopDnsSplitProxy()
             NativeVpnCore.stopLanProxySafe()
             runCatching { NativeVpnCore.cancelWarpScan() }
             runCatching { NativeVpnCore.stopVpn() }
@@ -1676,6 +1827,16 @@ class VegshVpnService : VpnService() {
         private const val CHANNEL_ALERT_ID = "vegsh_vpn_alert_channel"
         private const val NOTIF_ID = 1001
         private const val ALERT_NOTIF_ID = 1002
+
+        /**
+         * 智能分流 DNS 代理的上游组。
+         *
+         * 国内组：被 excludeRoute 排除，查询直连本机网络，就近解析拿到国内 CDN 地址。
+         * 国外组：经内核 LAN 代理进隧道查询，拿到未被污染的真实地址。
+         * 这两组是 DnsSplitProxy 的全部上游来源，顺序即并发时的尝试顺序。
+         */
+        private val SMART_SPLIT_CN_DNS = listOf("223.5.5.5", "119.29.29.29", "114.114.114.114")
+        private val SMART_SPLIT_FOREIGN_DNS = listOf("1.1.1.1", "8.8.8.8")
         private const val TAG = "VegshVpnService"
     }
 }
