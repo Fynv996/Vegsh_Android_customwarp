@@ -103,6 +103,9 @@ class VegshVpnService : VpnService() {
         store = PrefsStore(this)
         warpRepo = WarpRepository(store)
         createNotificationChannel()
+        // 诊断日志先拿到 Context，后续 Service 里任何位置写盘才有地方落脚。
+        DiagLog.init(this)
+        DiagLog.logNow("service", "VegshVpnService.onCreate()，诊断开始记录")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -1099,13 +1102,12 @@ class VegshVpnService : VpnService() {
             else -> dnsServers
         }
         if (smartSplitDns != null) {
-            Log.i(
-                TAG,
-                "DNS 按域名分流已启用：127.0.0.1:${smartSplitDns.localPort}，" +
-                    "国内 ${smartSplitDnsCn()} / 国外 ${smartSplitDnsForeign()}（国外组绑定隧道网络）"
+            DiagLog.logNow(
+                "dnsfinal",
+                "下发 DNS=$effectiveDns（代理端口 ${smartSplitDns.localPort}，期望 53）"
             )
         } else if (smartSplit) {
-            Log.w(TAG, "DNS 分流代理未能绑上 127.0.0.1:53，退回多 DNS 列表方案")
+            DiagLog.logNow("dnsfinal", "未启用代理，下发 DNS=$effectiveDns")
         }
         for (dns in effectiveDns) {
             try {
@@ -1197,6 +1199,10 @@ private fun smartSplitDnsServers(base: List<String>): List<String> {
         dnsSplitProxy?.let { if (it.localPort > 0) return it }
         // 国外查询靠 socket 级 bindSocket 进隧道，不做任何路由 / LAN 代理层面的改动。
         refreshActiveVpnNetwork()
+        DiagLog.logNow(
+            "split",
+            "尝试启动 DNS 分流代理；当前 TRANSPORT_VPN=${activeVpnNetwork ?: "无（establish 尚未完成属正常）"}"
+        )
         return try {
             val proxy = DnsSplitProxy(
                 cnServers = SMART_SPLIT_CN_DNS,
@@ -1208,14 +1214,15 @@ private fun smartSplitDnsServers(base: List<String>): List<String> {
                 // 绑不上 53 就没法当 DNS 服务器（addDnsServer 不带端口），放弃启用
                 proxy.stop()
                 dnsSplitProxy = null
-                Log.w(TAG, "DNS 代理只能绑到 $port 而非 53，不启用按域名分流")
+                DiagLog.logNow("split", "只能绑到 $port 而非 53，放弃启用，退回多 DNS 列表")
                 null
             } else {
                 dnsSplitProxy = proxy
+                DiagLog.logNow("split", "已启用 127.0.0.1:53")
                 proxy
             }
         } catch (t: Throwable) {
-            Log.w(TAG, "DNS 分流代理启动失败：${t.message}")
+            DiagLog.logNow("split", "启动失败：${t.javaClass.simpleName} ${t.message}")
             null
         }
     }
@@ -1252,9 +1259,17 @@ private fun smartSplitDnsServers(base: List<String>): List<String> {
         // 两种情况都靠「强制重扫一次 + 重试」解决，不能只靠首次缓存的结论。
         activeVpnNetwork = null
         refreshActiveVpnNetwork(force = true)
-        val fresh = activeVpnNetwork ?: return false
-        if (fresh === cached) return false
-        return tryBindSocket(socket, fresh)
+        val fresh = activeVpnNetwork ?: run {
+            DiagLog.log("bind", "强制重扫后仍找不到 TRANSPORT_VPN 网络")
+            return false
+        }
+        if (fresh === cached) {
+            DiagLog.log("bind", "重扫拿到的仍是同一 Network($fresh)，放弃")
+            return false
+        }
+        val ok = tryBindSocket(socket, fresh)
+        if (!ok) DiagLog.log("bind", "新 Network($fresh) bindSocket 仍失败")
+        return ok
     }
 
     private fun tryBindSocket(socket: java.net.DatagramSocket, net: android.net.Network): Boolean =

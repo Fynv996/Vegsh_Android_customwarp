@@ -143,7 +143,10 @@ class DnsSplitProxy(
             isDaemon = true
             start()
         }
-        Log.i(TAG, "本地 DNS 分流代理已启动：127.0.0.1:$bound（国内 $cnServers / 国外 $foreignServers）")
+        DiagLog.logNow(
+            "proxy",
+            "启动 127.0.0.1:$bound（期望 $preferredPort）国内=$cnServers 国外=$foreignServers"
+        )
         return bound
     }
 
@@ -207,15 +210,64 @@ class DnsSplitProxy(
 
         if (answer == null) {
             failures.incrementAndGet()
-            if (Log.isLoggable(TAG, Log.DEBUG)) {
-                Log.d(TAG, "上游无应答：$qname（${if (toCnGroup) "国内" else "国外"}）")
-            }
-            // 不回包：让客户端超时并由系统回落到下一台 DNS。
-            // 绝不能直连兜底，那只会把污染地址当成正确结果返回。
+            DiagLog.log("dns", "无应答 $qname（${if (toCnGroup) "国内" else "国外"}）")
             return
         }
+        DiagLog.log(
+            "dns",
+            "$qname → ${if (toCnGroup) "国内组" else "国外组"} 成功 $qname => ${firstAnswerIp(answer)}"
+        )
         runCatching {
             socket?.send(DatagramPacket(answer, answer.size, client.address, client.port))
+        }
+    }
+
+    /**
+     * 从应答里取出第一个 A / AAAA 记录，用于诊断「解析出的到底是不是污染地址」。
+     * 拿不到就返回 "-"。
+     */
+    private fun firstAnswerIp(pkt: ByteArray): String {
+        return try {
+            if (pkt.size < 12) return "-"
+            val anCount = ((pkt[6].toInt() and 0xFF) shl 8) or (pkt[7].toInt() and 0xFF)
+            if (anCount < 1) return "-"
+            var pos = 12
+            // 跳过 question
+            val qd = ((pkt[4].toInt() and 0xFF) shl 8) or (pkt[5].toInt() and 0xFF)
+            for (i in 0 until qd) {
+                while (pos < pkt.size) {
+                    val len = pkt[pos].toInt() and 0xFF
+                    if (len == 0) { pos++; break }
+                    if (len and 0xC0 != 0) { pos += 2; break }
+                    pos += len + 1
+                }
+                pos += 4 // qtype + qclass
+            }
+            // 解析第一个 answer
+            if (pos + 10 > pkt.size) return "-"
+            if (pkt[pos].toInt() and 0xC0 != 0) pos += 2 else { while (pos < pkt.size && pkt[pos].toInt() != 0) pos++; pos++ }
+            if (pos + 10 > pkt.size) return "-"
+            val type = ((pkt[pos].toInt() and 0xFF) shl 8) or (pkt[pos + 1].toInt() and 0xFF)
+            val rdLen = ((pkt[pos + 8].toInt() and 0xFF) shl 8) or (pkt[pos + 9].toInt() and 0xFF)
+            val rdStart = pos + 10
+            if (rdStart + rdLen > pkt.size) return "-"
+            when (type) {
+                1 -> if (rdLen == 4) {
+                    "${pkt[rdStart].toInt() and 0xFF}.${pkt[rdStart + 1].toInt() and 0xFF}." +
+                        "${pkt[rdStart + 2].toInt() and 0xFF}.${pkt[rdStart + 3].toInt() and 0xFF}"
+                } else "-"
+                28 -> if (rdLen == 16) {
+                    (0 until 8).joinToString(":") {
+                        Integer.toHexString(
+                            ((pkt[rdStart + it * 2].toInt() and 0xFF) shl 8) or
+                                (pkt[rdStart + it * 2 + 1].toInt() and 0xFF)
+                        )
+                    }
+                } else "-"
+                else -> "-"
+            }
+        } catch (_: Throwable) {
+            "-"
         }
     }
 
@@ -285,8 +337,14 @@ class DnsSplitProxy(
             if (useVpn) {
                 // 国内查询走物理网络（近、快）；国外查询必须进隧道，否则一定拿到污染地址。
                 val binder = vpnSocketBinder
-                if (binder == null || !binder(s)) {
+                if (binder == null) {
                     bindFailures.incrementAndGet()
+                    DiagLog.log("bind", "binder 为 null（未注入），放弃查询 $server")
+                    return null
+                }
+                if (!binder(s)) {
+                    bindFailures.incrementAndGet()
+                    DiagLog.log("bind", "bindSocket 失败，放弃查询 $server")
                     return null
                 }
             }

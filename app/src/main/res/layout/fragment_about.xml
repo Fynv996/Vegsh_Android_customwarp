@@ -357,6 +357,25 @@
                 android:textColor="?attr/c_text_secondary"
                 android:textSize="11.5sp"
                 android:visibility="gone" />
+            <!-- 诊断导出：分流不生效时用它把运行状态写到 Download，便于定位 -->
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnExportDiag"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="match_parent"
+                android:layout_height="38dp"
+                android:layout_marginTop="10dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="导出诊断日志"
+                android:textSize="12sp" />
+            <TextView
+                android:id="@+id/tvDiagHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="导出到 Download/vegsh-dns-diag.txt，包含 DNS 分流与绑定隧道的实际状态"
+                android:textColor="?attr/c_text_secondary"
+                android:textSize="11sp" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 

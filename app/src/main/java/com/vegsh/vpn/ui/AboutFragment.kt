@@ -25,6 +25,7 @@ import com.vegsh.vpn.data.WarpTransportProtocol
 import com.vegsh.vpn.databinding.FragmentAboutBinding
 import com.vegsh.vpn.databinding.ItemOpenSourceBinding
 import com.vegsh.vpn.vpn.ConnectionState
+import com.vegsh.vpn.vpn.DiagLog
 import com.vegsh.vpn.vpn.VegshVpnService
 import com.vegsh.vpn.vpn.VpnRuntimeState
 import kotlinx.coroutines.launch
@@ -111,10 +112,59 @@ class AboutFragment : Fragment() {
         binding.tvAboutRepoLink.setOnClickListener { openRepo() }
         binding.btnOpenGithubRepo.setOnClickListener { openRepo() }
         binding.btnCheckUpdateAbout.setOnClickListener { checkForUpdates() }
+        binding.btnExportDiag.setOnClickListener { exportDiag() }
 
         binding.rvOpenSource.layoutManager = LinearLayoutManager(requireContext())
         binding.rvOpenSource.adapter = OpenSourceAdapter(OpenSourceRegistry.items) { url ->
             UpdateChecker.openUrl(requireContext(), url)
+        }
+    }
+
+    private fun exportDiag() {
+        val ctx = requireContext()
+        DiagLog.init(ctx)
+        // 导出前补几条「当下」的现场，前面的运行记录可能已经滚过缓冲。
+        DiagLog.logNow("ui", "用户手动导出诊断")
+        DiagLog.logNow("ui", "当前连接状态=${VpnRuntimeState.snapshot.value?.state}")
+        appendNetworkSnapshot(ctx)
+        val name = DiagLog.export()
+        if (name == null) {
+            Toast.makeText(ctx, "导出失败：无法写入 Download", Toast.LENGTH_LONG).show()
+            return
+        }
+        Toast.makeText(ctx, "已导出到 Download/$name", Toast.LENGTH_LONG).show()
+        binding.tvDiagHint.text = "上次导出：Download/$name（${DiagLog.dump().lines().size} 行）"
+    }
+
+    /**
+     * 把「系统当前有哪些网络、哪些带 VPN 标记」记下来。
+     *
+     * 这一段是判断 bindSocket 能否成功的直接依据：如果这里列不出 TRANSPORT_VPN，
+     * 说明 establish() 之后也没拿到 Network，而不仅是时机问题。
+     */
+    private fun appendNetworkSnapshot(ctx: Context) {
+        try {
+            val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+            if (cm == null) {
+                DiagLog.log("net", "取不到 ConnectivityManager")
+                return
+            }
+            val nets = cm.allNetworks
+            DiagLog.log("net", "allNetworks 共 ${nets.size} 个")
+            for (n in nets) {
+                val caps = cm.getNetworkCapabilities(n)
+                val transports = buildList {
+                    if (caps != null) {
+                        if (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) add("VPN")
+                        if (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) add("WIFI")
+                        if (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)) add("CELL")
+                        if (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)) add("ETH")
+                    }
+                }.joinToString("|")
+                DiagLog.log("net", "$n transports=${transports.ifEmpty { "无" }}")
+            }
+        } catch (t: Throwable) {
+            DiagLog.log("net", "网络快照失败：${t.javaClass.simpleName} ${t.message}")
         }
     }
 
