@@ -154,9 +154,8 @@ class DnsSplitProxy(
         socket = null
         worker = null
         localPort = 0
-        Log.i(TAG, "代理已停止：$statsLine()")
+        Log.i(TAG, "代理已停止：${statsLine()}")
     }
-
     /** 供日志 / 状态用的一行统计。 */
     fun statsLine(): String =
         "共 $totalQueries · 国内 $cnQueries · 国外 $foreignQueries · 绑隧道失败 $bindFailures · 无应答 $failures"

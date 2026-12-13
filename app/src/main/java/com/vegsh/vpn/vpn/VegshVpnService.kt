@@ -1289,28 +1289,6 @@ private fun smartSplitDnsServers(base: List<String>): List<String> {
         }
     }
 
-    private fun smartSplitDnsServers(base: List<String>): List<String> {
-        val merged = LinkedHashSet<String>()
-        val cnFirst = store.isSmartSplitCnDnsFirst()
-        val cnDns = listOf(
-            "223.5.5.5",      // 阿里
-            "119.29.29.29",   // 腾讯
-            "114.114.114.114"
-        )
-        val foreignDns = listOf("1.1.1.1", "8.8.8.8")
-        if (cnFirst) {
-            // 国内 DNS 优先：国内域名就近解析拿国内 CDN 地址 -> 走本机出口
-            merged.addAll(cnDns)
-            merged.addAll(foreignDns)
-            merged.addAll(base)
-        } else {
-            // 国外 DNS 优先（旧行为）：防污染彻底，但解析全部跨境、国内站点易被判为国外 IP
-            merged.addAll(foreignDns)
-            merged.addAll(base)
-            merged.addAll(cnDns)
-        }
-        return merged.toList()
-    }
 
     /**
      * 智能分流：把国内网段从隧道里「减掉」，让它们走本机真实出口。
