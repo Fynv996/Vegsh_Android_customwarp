@@ -244,3 +244,20 @@ func VegshSetDnsIntercept(cnServersCsv, foreignServersCsv, cnSuffixesCsv, exitIP
 func VegshGetDnsInterceptStats() *C.char {
 	return C.CString(DnsInterceptStats())
 }
+
+// VegshTakeDnsLogs 取走内核侧累积的 DNS 明细日志（v1.5.5）。
+//
+// 为什么是「拉」而不是「推」：
+// 把 Go goroutine 里的日志直接回调到 Java 需要 AttachCurrentThread，
+// 一旦 JNI 环境或 Java 侧对象状态不对，就是整个进程 SIGSEGV/SIGABRT，
+// 而这类崩溃在 VPN 服务里表现为「一开智能分流就闪退」，排查成本极高。
+// 改成 Kotlin 侧定时调本函数取走，回调路径完全消失，只剩一次普通的
+// 同步 JNI 调用（从 Kotlin 线程发起，JNIEnv 天然可用）。
+//
+// 返回多行文本（每条明细一行），无内容时返回空串。取走后缓冲被清空，
+// 因此 Kotlin 侧即使重复调用也不会写入重复内容。
+//
+//export VegshTakeDnsLogs
+func VegshTakeDnsLogs() *C.char {
+	return C.CString(TakeDnsLogs())
+}

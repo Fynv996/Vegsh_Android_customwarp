@@ -1,8 +1,24 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/binary"
+	"io"
+	"math/big"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 )
 
 // buildTestDnsQuery 构造一个用于测试的 DNS 查询包（IPv4 + UDP + DNS）。
@@ -299,5 +315,261 @@ func TestIpv4Checksum(t *testing.T) {
 	binary.BigEndian.PutUint16(filled[10:12], ipv4Checksum(hdr))
 	if got := ipv4Checksum(filled); got != 0 {
 		t.Fatalf("填入校验和后应自洽为 0，实际 0x%04x", got)
+	}
+}
+
+// TestDnsLogRingBuffer 验证没有注入回调时，DNS 明细会落进环形缓冲，
+// 并能被 TakeDnsLogs 一次性取走且取走后清空。
+func TestDnsLogRingBuffer(t *testing.T) {
+	defer func() {
+		SetDnsLogFunc(nil)
+		_ = TakeDnsLogs()
+	}()
+	SetDnsLogFunc(nil)
+	_ = TakeDnsLogs() // 清掉其他测试可能留下的残留
+
+	dnsLog("DNS %s → %s 成功", "www.google.com", "1.1.1.1:53")
+	dnsLog("DNS %s → %s 成功", "www.youtube.com", "8.8.8.8:53")
+
+	got := TakeDnsLogs()
+	if got == "" {
+		t.Fatal("期望取到明细日志，实际为空")
+	}
+	for _, want := range []string{"www.google.com", "www.youtube.com"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("明细日志缺少 %q，实际：%s", want, got)
+		}
+	}
+	// 取走后必须清空，避免重复写入诊断文件
+	if again := TakeDnsLogs(); again != "" {
+		t.Fatalf("取走后缓冲应清空，实际仍有：%s", again)
+	}
+}
+
+// TestDnsLogPrefersCallback 验证注入了回调时，日志走回调而不进缓冲
+// （避免同一行既回调又被拉取，造成诊断文件重复）。
+func TestDnsLogPrefersCallback(t *testing.T) {
+	var got []string
+	SetDnsLogFunc(func(line string) { got = append(got, line) })
+	defer func() {
+		SetDnsLogFunc(nil)
+		_ = TakeDnsLogs()
+	}()
+	_ = TakeDnsLogs()
+
+	dnsLog("DNS %s → %s 成功", "a.example", "9.9.9.9:53")
+
+	if len(got) != 1 || !strings.Contains(got[0], "a.example") {
+		t.Fatalf("期望回调收到 1 条 a.example 日志，实际：%v", got)
+	}
+	if ring := TakeDnsLogs(); ring != "" {
+		t.Fatalf("回调模式下不应再进环形缓冲，实际：%s", ring)
+	}
+}
+
+// TestDnsLogRingBufferCap 验证环形缓冲不会无限增长：
+// 超过 dnsLogRingMax 后丢弃最旧的一半，且总量始终不超过上限。
+func TestDnsLogRingBufferCap(t *testing.T) {
+	defer func() {
+		SetDnsLogFunc(nil)
+		_ = TakeDnsLogs()
+	}()
+	SetDnsLogFunc(nil)
+	_ = TakeDnsLogs()
+
+	total := dnsLogRingMax * 3
+	for i := 0; i < total; i++ {
+		dnsLog("DNS #%d", i)
+	}
+
+	dnsLogRingMu.Lock()
+	size := len(dnsLogRing)
+	dnsLogRingMu.Unlock()
+	if size > dnsLogRingMax {
+		t.Fatalf("环形缓冲超出上限：size=%d max=%d", size, dnsLogRingMax)
+	}
+
+	out := TakeDnsLogs()
+	lines := strings.Split(out, "\n")
+	if len(lines) != size {
+		t.Fatalf("取出的行数与缓冲长度不一致：lines=%d size=%d", len(lines), size)
+	}
+	// 最新的一条必须还在：丢的是最旧的一半
+	if !strings.Contains(lines[len(lines)-1], "#"+strconv.Itoa(total-1)) {
+		t.Fatalf("最新的日志被丢了，末行=%s", lines[len(lines)-1])
+	}
+}
+
+// testDohServer 起一个本地 TLS 服务端，冒充 RFC 8484 的 DoH 上游。
+//
+// 返回拨号函数：无论请求拨到哪个地址，都改连本地监听端口，
+// 这样测试不依赖任何外网，也不会被真实 DNS 影响。
+//
+// handler 决定每次请求回什么：给定请求体，返回 (statusCode, contentType, body)。
+func testDohServer(t *testing.T, handler func(reqBody []byte) (int, string, []byte)) dohDialFunc {
+	t.Helper()
+	cert, pool := generateTestCert(t)
+	// 让被测代码信任这张自签证书；测试结束恢复为 nil，避免污染其它用例。
+	prev := dohTestRootCAs
+	dohTestRootCAs = pool
+	t.Cleanup(func() { dohTestRootCAs = prev })
+
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{
+		Certificates: []tls.Certificate{cert},
+		MinVersion:   tls.VersionTLS12,
+	})
+	if err != nil {
+		t.Fatalf("启动测试 TLS 服务端失败：%v", err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer func() { _ = c.Close() }()
+				_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+				br := bufio.NewReader(c)
+				req, err := http.ReadRequest(br)
+				if err != nil {
+					return
+				}
+				body, _ := io.ReadAll(io.LimitReader(req.Body, int64(dohMaxResponseBytes)))
+				_ = req.Body.Close()
+				status, ct, respBody := handler(body)
+				resp := &http.Response{
+					StatusCode:    status,
+					ProtoMajor:    1,
+					ProtoMinor:    1,
+					Header:        http.Header{},
+					Body:          io.NopCloser(bytes.NewReader(respBody)),
+					ContentLength: int64(len(respBody)),
+				}
+				if ct != "" {
+					resp.Header.Set("Content-Type", ct)
+				}
+				_ = resp.Write(c)
+			}(conn)
+		}
+	}()
+
+	// dial 一律改连本地端口；真实链路里这里是 mux.tnet.DialContext。
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "tcp", ln.Addr().String())
+	}
+}
+
+// generateTestCert 生成一张自签证书及只含该证书的根池，供本地 TLS 服务端与校验使用。
+func generateTestCert(t *testing.T) (tls.Certificate, *x509.CertPool) {
+	t.Helper()
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("生成私钥失败：%v", err)
+	}
+	tmpl := x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "doh.test"},
+		DNSNames:              []string{"doh.test", "cloudflare-dns.com", "dns.google"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, &tmpl, &tmpl, &priv.PublicKey, priv)
+	if err != nil {
+		t.Fatalf("签发证书失败：%v", err)
+	}
+	leaf, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatalf("解析证书失败：%v", err)
+	}
+	pool := x509.NewCertPool()
+	pool.AddCert(leaf)
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: priv, Leaf: leaf}, pool
+}
+
+// buildTestDnsAnswer 构造一个带 A 记录的 DNS 应答（用于校验 firstAnswerIP 的解析）。
+func buildTestDnsAnswer(id uint16, ip string) []byte {
+	var b []byte
+	b = append(b, byte(id>>8), byte(id)) // ID
+	b = append(b, 0x81, 0x80)            // QR=1 RD=1 RA=1
+	b = append(b, 0x00, 0x01)            // QDCOUNT
+	b = append(b, 0x00, 0x01)            // ANCOUNT
+	b = append(b, 0x00, 0x00)            // NSCOUNT
+	b = append(b, 0x00, 0x00)            // ARCOUNT
+	b = append(b, 3, 'w', 'w', 'w', 6, 'g', 'o', 'o', 'g', 'l', 'e', 3, 'c', 'o', 'm', 0)
+	b = append(b, 0x00, 0x01, 0x00, 0x01) // QTYPE=A QCLASS=IN
+	b = append(b, 0xc0, 0x0c)             // NAME 指针 -> 偏移 12
+	b = append(b, 0x00, 0x01, 0x00, 0x01) // TYPE=A CLASS=IN
+	b = append(b, 0x00, 0x00, 0x00, 0x3c) // TTL=60
+	b = append(b, 0x00, 0x04)             // RDLENGTH=4
+	b = append(b, net.ParseIP(ip).To4()...)
+	return b
+}
+
+// TestDohQueryDialSuccess 验证 DoH 正常路径：
+// 请求按 RFC 8484 构造（POST + Content-Type），应答被原样取回。
+func TestDohQueryDialSuccess(t *testing.T) {
+	want := buildTestDnsAnswer(0x1234, "142.250.1.1")
+	dial := testDohServer(t, func(reqBody []byte) (int, string, []byte) {
+		// 服务端收到的必须是原始 DNS 报文，且长度一致
+		if len(reqBody) < 12 {
+			t.Errorf("请求体不是完整 DNS 报文：%d 字节", len(reqBody))
+		}
+		return http.StatusOK, dohContentType, want
+	})
+
+	ep := dohEndpoint{host: "doh.test", bootstrapIP: "127.0.0.1", path: "/dns-query"}
+	got, err := dohQueryDial(ep, buildTestDnsQuery("172.16.0.2", "198.18.0.1", 4242, "www.google.com"), dial)
+	if err != nil {
+		t.Fatalf("期望成功，实际失败：%v", err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("应答体不一致，got=%x want=%x", got, want)
+	}
+	if ip := firstAnswerIP(got); ip != "142.250.1.1" {
+		t.Fatalf("firstAnswerIP 解析错误：%s", ip)
+	}
+}
+
+// TestDohQueryDialRejectsNonDnsContentType 验证关键防护：
+// 中间设备塞进来的 HTTP 门户页/错误页必须被拒绝，而不是当成 DNS 应答返回。
+// 这正是明文 UDP 做不到、而 DoH 能做到的校验。
+func TestDohQueryDialRejectsNonDnsContentType(t *testing.T) {
+	dial := testDohServer(t, func(reqBody []byte) (int, string, []byte) {
+		return http.StatusOK, "text/html", []byte("<html>blocked by captive portal</html>")
+	})
+
+	ep := dohEndpoint{host: "doh.test", bootstrapIP: "127.0.0.1", path: "/dns-query"}
+	if _, err := dohQueryDial(ep, buildTestDnsQuery("172.16.0.2", "198.18.0.1", 4243, "www.google.com"), dial); err == nil {
+		t.Fatal("Content-Type 非 DNS 报文时必须报错，实际通过了")
+	}
+}
+
+// TestDohQueryDialRejectsBadStatus 验证非 200 状态码被拒。
+func TestDohQueryDialRejectsBadStatus(t *testing.T) {
+	dial := testDohServer(t, func(reqBody []byte) (int, string, []byte) {
+		return http.StatusForbidden, dohContentType, []byte("no")
+	})
+	ep := dohEndpoint{host: "doh.test", bootstrapIP: "127.0.0.1", path: "/dns-query"}
+	if _, err := dohQueryDial(ep, buildTestDnsQuery("172.16.0.2", "198.18.0.1", 4244, "www.google.com"), dial); err == nil {
+		t.Fatal("非 200 必须报错，实际通过了")
+	}
+}
+
+// TestDohQueryDialRejectsTruncatedBody 验证过短的应答体被拒（防空应答冒充成功）。
+func TestDohQueryDialRejectsTruncatedBody(t *testing.T) {
+	dial := testDohServer(t, func(reqBody []byte) (int, string, []byte) {
+		return http.StatusOK, dohContentType, []byte{0x12, 0x34, 0x81}
+	})
+	ep := dohEndpoint{host: "doh.test", bootstrapIP: "127.0.0.1", path: "/dns-query"}
+	if _, err := dohQueryDial(ep, buildTestDnsQuery("172.16.0.2", "198.18.0.1", 4245, "www.google.com"), dial); err == nil {
+		t.Fatal("过短应答必须报错，实际通过了")
 	}
 }

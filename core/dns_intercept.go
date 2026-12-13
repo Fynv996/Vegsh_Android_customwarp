@@ -46,12 +46,19 @@ package main
 // 假 IP 又被路由判成「国外」送进隧道，最后连假服务器超时。
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"net"
+	"net/http"
 	"net/netip"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -72,7 +79,60 @@ const (
 
 	dnsUpstreamPort = 53
 	dnsQueryTimeout = 5 * time.Second
+
+	// --- DoH（DNS over HTTPS，RFC 8484）相关常量（v1.5.5）---
+
+	// dohQueryTimeout 单次 DoH 查询超时。
+	//
+	// 比明文 UDP 的 5s 短：UDP 是「发出去等一条应答」，超时基本等于失败；
+	// DoH 要建 TCP + TLS 握手 + HTTP 往返，链路上每一步都可能慢，
+	// 给 6s 是为了容忍跨国节点的高 RTT，但也不能太长，
+	// 否则系统侧 DNS 会先超时，user 体感就是「网页一直转圈」。
+	dohQueryTimeout = 6 * time.Second
+
+	// dohMaxResponseBytes DoH 应答体上限（DNS 报文理论上最大 64KB）。
+	dohMaxResponseBytes = 64 * 1024
+
+	// dohContentType 是 RFC 8484 规定的唯一合法请求/应答媒体类型。
+	dohContentType = "application/dns-message"
 )
+
+// dohEndpoint 描述一个 DoH 上游。
+type dohEndpoint struct {
+	// host 用于 TLS SNI 与 HTTP Host 头，必须是域名（不能是 IP），
+	// 否则证书校验通不过。
+	host string
+	// bootstrapIP 该 DoH 服务器自身的 IP。
+	//
+	// 为什么必须写死 IP：DoH 解决的是「解析域名」这件事本身，
+	// 如果要先解析 DoH 服务器自己的域名才能连它，就形成循环依赖，
+	// 而且在被污染的网络里这个前置解析同样会拿到假地址。
+	// 因此这里直接用 IP 建连，host 只用于 SNI / Host。
+	bootstrapIP string
+	// path DoH 接口路径。
+	path string
+}
+
+// dohEndpoints 国外域名经隧道使用的 DoH 上游（按顺序尝试）。
+//
+// 全部走 HTTPS/443：隧道里 TCP 443 出站是已有的成熟链路
+// （PingActiveTunnelGoogle204 就是用 mux.tnet 拨 TCP 443 + TLS 访问
+// www.google.com/generate_204，能稳定通过），而明文 UDP 53 拿回的应答
+// 真假无法保证 —— 这正是 v1.5.4 里「解析成功但 Google 打不开」的原因。
+//
+// 选 Cloudflare 为主、Google 为备：两者都有到国内的直连优化，
+// 且都提供 RFC 8484 标准接口，不依赖 ECS 之类的非标准扩展。
+var dohEndpoints = []dohEndpoint{
+	{host: "cloudflare-dns.com", bootstrapIP: "1.1.1.1", path: "/dns-query"},
+	{host: "dns.google", bootstrapIP: "8.8.8.8", path: "/dns-query"},
+}
+
+// dohTestRootCAs 仅供单元测试注入自签证书池；生产环境恒为 nil。
+//
+// 之所以留这个变量而不是在测试里直接改系统根证书：
+// 收紧到「一个可注入的 RootCAs」能保证生产路径永远是
+// 「用系统根证书做完整校验」，不存在被误配置成跳过校验的风险。
+var dohTestRootCAs *x509.CertPool
 
 // dnsInterceptConfig 由 Kotlin 侧通过 VegshSetDnsIntercept 注入。
 type dnsInterceptConfig struct {
@@ -102,7 +162,22 @@ var (
 	// dnsLogFn 由 jni_bridge 注入，用于把诊断写进 DiagLog。
 	dnsLogMu sync.RWMutex
 	dnsLogFn func(string)
+
+	// dnsLogRing 是 DNS 明细的环形缓冲（v1.5.5）。
+	//
+	// 为什么需要它：v1.5.4 里 dnsLogFn 从来没被注入过，导致单条 DNS 记录
+	// 全部丢失，诊断文件只有统计数据，看不出「哪个域名解析成了哪个 IP」，
+	// 也就无法区分「解析失败」和「解析成功但被污染」。
+	//
+	// 现在改为：Kotlin 侧定时调用 TakeDnsLogs 拉取，内核侧只负责堆积。
+	// 走「拉」而不是「推」，是因为跨线程 JNI 回调（Go goroutine → Java）
+	// 必须 AttachCurrentThread，出错就会整个进程崩溃，代价太高。
+	dnsLogRingMu sync.Mutex
+	dnsLogRing   []string
 )
+
+// dnsLogRingMax 环形缓冲上限。超出后丢弃最旧的，保证内存可控。
+const dnsLogRingMax = 400
 
 // SetDnsLogFunc 允许桥接层把内核侧日志回调到 Kotlin 的 DiagLog。
 func SetDnsLogFunc(fn func(string)) {
@@ -112,12 +187,37 @@ func SetDnsLogFunc(fn func(string)) {
 }
 
 func dnsLog(format string, args ...any) {
+	line := fmt.Sprintf(format, args...)
 	dnsLogMu.RLock()
 	fn := dnsLogFn
 	dnsLogMu.RUnlock()
 	if fn != nil {
-		fn(fmt.Sprintf(format, args...))
+		fn(line)
+		return
 	}
+	// 没有回调时就进环形缓冲，等 Kotlin 侧来拉。
+	dnsLogRingMu.Lock()
+	if len(dnsLogRing) >= dnsLogRingMax {
+		// 丢最旧的一半，避免每次 append 都做整体搬移
+		drop := len(dnsLogRing) / 2
+		dnsLogRing = append([]string(nil), dnsLogRing[drop:]...)
+	}
+	dnsLogRing = append(dnsLogRing, line)
+	dnsLogRingMu.Unlock()
+}
+
+// TakeDnsLogs 取走当前累积的 DNS 明细并清空缓冲（供 Kotlin 侧定时拉取）。
+//
+// 返回按时间顺序排列的行，最多 dnsLogRingMax 条；无内容时返回空串。
+func TakeDnsLogs() string {
+	dnsLogRingMu.Lock()
+	defer dnsLogRingMu.Unlock()
+	if len(dnsLogRing) == 0 {
+		return ""
+	}
+	out := strings.Join(dnsLogRing, "\n")
+	dnsLogRing = nil
+	return out
 }
 
 // SetDnsInterceptConfig 启用 / 更新 / 关闭 DNS 拦截。
@@ -413,14 +513,39 @@ func dnsQueryUDP(query []byte, server string, dialer interface {
 	return out, nil
 }
 
-// resolveViaTunnel 用 TunnelMux 的 netstack 解析（经隧道，防污染）。
+// resolveViaTunnel 解析国外域名：**优先走隧道内 DoH，并保留明文 UDP 53 兜底**。
+//
+// ## 为什么不再默认用明文 UDP 53（v1.5.5 的关键改动）
+//
+// v1.5.4 的国外解析是「经隧道向 1.1.1.1:53 发明文 UDP」。诊断文件显示
+// 「拦截=38 国外解析=36 失败=0」，机制上确实走了隧道、也确实收到了应答，
+// 但用户体感是「Google 打不开、其他站点能开」。
+//
+// 关键反证来自代码自身：resolveGstaticIPv4 用的是**完全相同的隧道内 UDP 53
+// 通道**，而依赖它的 Google 204 延迟测试能稳定通过 —— 说明这条通道本身可达，
+// 问题出在**拿回来的应答内容**上。明文 UDP 53 在整条路径上没有任何完整性保护，
+// 途中任何一跳都可以改写它而不被察觉，而 v1.5.4 又把单条明细日志丢了，
+// 于是表现为「全部成功但解析结果不可用」。
+//
+// 所以这里改成代理软件（Clash / mihomo / sing-box）的标准做法：
+// 国外解析走 **DoH over TLS(443)**，应答由 TLS 保证不可篡改；
+// 隧道内 TCP 443 是已被 Google 204 验证过的成熟链路。
+// 明文 UDP 53 仅作兜底，且失败/成功都会被明细日志记录下来。
 func resolveViaTunnel(mux *TunnelMux, query []byte, servers []string) ([]byte, error) {
 	if mux == nil {
 		return nil, errors.New("隧道 mux 未就绪")
 	}
+	// 第一优先：DoH over 隧道内 TCP 443
+	if ans, err := resolveViaDoh(mux, query); err == nil && len(ans) > 0 {
+		return ans, nil
+	} else if err != nil {
+		dnsLog("DoH 全部上游失败：%v，回退明文 UDP 53", err)
+	}
+	// 兜底：明文 UDP 53（经隧道）。仍保留，避免 DoH 被单点封锁时整网解析瘫痪。
 	var lastErr error
 	for _, s := range servers {
 		if ans, err := dnsQueryUDP(query, s, mux.tnet); err == nil && len(ans) > 0 {
+			dnsLog("明文 UDP 兜底命中上游 %s", s)
 			return ans, nil
 		} else if err != nil {
 			lastErr = err
@@ -430,6 +555,126 @@ func resolveViaTunnel(mux *TunnelMux, query []byte, servers []string) ([]byte, e
 		lastErr = errors.New("无可用上游")
 	}
 	return nil, lastErr
+}
+
+// resolveViaDoh 依次尝试 dohEndpoints，用 RFC 8484 的方式经隧道取应答。
+func resolveViaDoh(mux *TunnelMux, query []byte) ([]byte, error) {
+	var lastErr error
+	for _, ep := range dohEndpoints {
+		ans, err := dohQuery(mux, ep, query)
+		if err == nil && len(ans) > 0 {
+			dnsLog("DoH %s 成功 => %s", ep.host, firstAnswerIP(ans))
+			return ans, nil
+		}
+		if err != nil {
+			lastErr = err
+			dnsLog("DoH %s 失败：%v", ep.host, err)
+		}
+	}
+	if lastErr == nil {
+		lastErr = errors.New("DoH 无可用上游")
+	}
+	return nil, lastErr
+}
+
+// dohQuery 对单个 DoH 上游发起一次 RFC 8484 查询。
+//
+// 链路：mux.tnet 拨 TCP -> 1.1.1.1:443 -> TLS(SNI=cloudflare-dns.com)
+//
+//	-> POST /dns-query  Content-Type: application/dns-message
+//
+// 为什么用 POST 而不是 GET+base64url：
+//   - POST 直接把原始 DNS 报文放进 body，不需要 base64，报文更短；
+//   - GET 需要 URL 编码，长域名（如超长 CNAME 查询）容易踩到
+//     中间设备对 URI 长度的限制；
+//   - RFC 8484 规定服务器**必须**支持 POST，GET 是可选的。
+//
+// 这里手工写 HTTP 而不是用 net/http 的 Client：
+// mux.tnet 提供的是 DialContext，构造 http.Client 需要额外的 Transport 配置，
+// 而一次查询只需要一个请求，手写更直观，也避免 Transport 复用连接
+// 带来的「隧道重建后连接池里挂着死连接」问题。
+func dohQuery(mux *TunnelMux, ep dohEndpoint, query []byte) ([]byte, error) {
+	return dohQueryDial(ep, query, mux.tnet.DialContext)
+}
+
+// dohDialFunc 是 dohQueryDial 所需的拨号能力。
+//
+// 单独抽出来是为了可测：真实的 mux.tnet 只能在 Android 上拿到，
+// 单元测试里用本地 TLS 服务端冒充即可完整覆盖 RFC 8484 的
+// 请求构造、状态码校验、Content-Type 校验与应答读取。
+type dohDialFunc func(ctx context.Context, network, address string) (net.Conn, error)
+
+// dohQueryDial 用给定拨号能力对单个 DoH 上游发起一次 RFC 8484 查询。
+func dohQueryDial(ep dohEndpoint, query []byte, dial dohDialFunc) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), dohQueryTimeout)
+	defer cancel()
+
+	addr := net.JoinHostPort(ep.bootstrapIP, "443")
+	rawConn, err := dial(ctx, "tcp", addr)
+	if err != nil {
+		return nil, fmt.Errorf("拨号 %s 失败: %w", addr, err)
+	}
+	defer func() { _ = rawConn.Close() }()
+	if dl, ok := ctx.Deadline(); ok {
+		_ = rawConn.SetDeadline(dl)
+	}
+
+	// ServerName 必须是域名：用 IP 建连、域名做 SNI，这是 DoH bootstrap 的标准姿势。
+	tlsCfg := &tls.Config{
+		ServerName: ep.host,
+		MinVersion: tls.VersionTLS12,
+	}
+	// dohTestRootCAs 只在单元测试里被设为自签证书池；生产环境恒为 nil，
+	// 走系统根证书校验。留这个口子是为了让测试能覆盖「TLS 成功 + HTTP 语义校验」，
+	// 而不是只测到握手失败就返回。
+	if dohTestRootCAs != nil {
+		tlsCfg.RootCAs = dohTestRootCAs
+	}
+	tlsConn := tls.Client(rawConn, tlsCfg)
+	if err := tlsConn.HandshakeContext(ctx); err != nil {
+		return nil, fmt.Errorf("TLS 握手失败: %w", err)
+	}
+	defer func() { _ = tlsConn.Close() }()
+
+	// 构造 HTTP/1.1 请求体
+	var req bytes.Buffer
+	req.WriteString("POST " + ep.path + " HTTP/1.1\r\n")
+	req.WriteString("Host: " + ep.host + "\r\n")
+	req.WriteString("User-Agent: vegsh/1.5.5\r\n")
+	req.WriteString("Accept: " + dohContentType + "\r\n")
+	req.WriteString("Content-Type: " + dohContentType + "\r\n")
+	req.WriteString("Content-Length: " + strconv.Itoa(len(query)) + "\r\n")
+	req.WriteString("Connection: close\r\n")
+	req.WriteString("\r\n")
+	req.Write(query)
+
+	if _, err := tlsConn.Write(req.Bytes()); err != nil {
+		return nil, fmt.Errorf("写入请求失败: %w", err)
+	}
+
+	br := bufio.NewReader(tlsConn)
+	resp, err := http.ReadResponse(br, &http.Request{Method: http.MethodPost})
+	if err != nil {
+		return nil, fmt.Errorf("读取响应失败: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("HTTP 状态 %d", resp.StatusCode)
+	}
+	// RFC 8484：应答必须是 application/dns-message。
+	// 中间设备塞进来的门户页/错误页会在这里被挡掉，
+	// 这一点比明文 UDP 强得多 —— 后者无法区分「DNS 应答」和「任意 40 字节垃圾」。
+	if ct := resp.Header.Get("Content-Type"); !strings.Contains(strings.ToLower(ct), dohContentType) {
+		return nil, fmt.Errorf("Content-Type 非 DNS 报文: %q", ct)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, dohMaxResponseBytes))
+	if err != nil {
+		return nil, fmt.Errorf("读取应答体失败: %w", err)
+	}
+	if len(body) < 12 {
+		return nil, fmt.Errorf("应答过短: %d 字节", len(body))
+	}
+	return body, nil
 }
 
 // resolveDirect 走系统默认路由（国内直连）解析。

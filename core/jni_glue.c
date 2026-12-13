@@ -33,6 +33,7 @@ extern void VegshStopLanProxy(void);
 extern char* VegshPingActiveGoogle204(int timeoutMs);
 extern char* VegshSetDnsIntercept(char* cnServersCsv, char* foreignServersCsv, char* cnSuffixesCsv, char* exitIP);
 extern char* VegshGetDnsInterceptStats(void);
+extern char* VegshTakeDnsLogs(void);
 
 static jstring cstr_to_jstring_and_free(JNIEnv* env, char* s) {
     if (s == NULL) {
@@ -285,5 +286,13 @@ JNIEXPORT jstring JNICALL
 Java_com_vegsh_vpn_core_NativeVpnCore_getDnsInterceptStats(JNIEnv* env, jobject thiz) {
     (void)thiz;
     return cstr_to_jstring_and_free(env, VegshGetDnsInterceptStats());
+}
+
+// v1.5.5 新增：Kotlin 侧定时拉取内核累积的 DNS 明细。
+// 无内容时 Go 侧返回空串，这里直接转成空 jstring，调用方按空串跳过即可。
+JNIEXPORT jstring JNICALL
+Java_com_vegsh_vpn_core_NativeVpnCore_takeDnsLogs(JNIEnv* env, jobject thiz) {
+    (void)thiz;
+    return cstr_to_jstring_and_free(env, VegshTakeDnsLogs());
 }
 

@@ -81,6 +81,7 @@ object NativeVpnCore {
         exitIP: String
     ): String
     external fun getDnsInterceptStats(): String
+    external fun takeDnsLogs(): String
 
     data class KeyPairResult(
         val privateKey: String = "",
@@ -397,6 +398,27 @@ object NativeVpnCore {
             getDnsInterceptStats()
         } catch (t: Throwable) {
             "读取失败：${t.message}"
+        }
+    }
+
+    /**
+     * 拉取内核累积的 DNS 明细日志（v1.5.5）。
+     *
+     * 语义与 [getDnsInterceptStatsSafe] 不同：**取走后内核缓冲会被清空**，
+     * 因此调用方负责把内容及时落盘，重复调用不会拿到重复内容。
+     *
+     * 为什么不用回调推：Go goroutine 回调 Java 需要 AttachCurrentThread，
+     * 一旦 JNI 状态不对就是整进程崩溃，在 VPN 服务里表现为「一开分流就闪退」。
+     * 走「Kotlin 线程主动拉」没有这个风险。
+     *
+     * @return 每条明细一行；无内容或内核未加载时返回空串。
+     */
+    fun takeDnsLogsSafe(): String {
+        if (!loaded) return ""
+        return try {
+            takeDnsLogs()
+        } catch (t: Throwable) {
+            ""
         }
     }
 }

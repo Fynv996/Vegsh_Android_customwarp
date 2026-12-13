@@ -1237,8 +1237,15 @@ class VegshVpnService : VpnService() {
     /** 关闭内核 DNS 拦截（断开 / 切网 / 失败路径调用），并记录一次统计。 */
     private fun stopDnsIntercept() {
         if (!dnsInterceptEnabled) return
+        // 必须先拉明细再置 false：drainDnsDetailLogs 开头有 dnsInterceptEnabled 检查，
+        // 先置 false 会让收尾这次拉取被直接跳过，最后一批明细就丢了。
+        // 收尾时拉一次，确保统计数字与明细条数对得上。
+        drainDnsDetailLogs()
         dnsInterceptEnabled = false
-        runCatching { DiagLog.logNow("split", "DNS 拦截统计：${NativeVpnCore.getDnsInterceptStatsSafe()}") }
+        // v1.5.5：去掉重复前缀。Go 侧 DnsInterceptStats() 返回的文本本身已带
+        // 「DNS 拦截统计：」开头，这里再拼一次会让诊断文件出现
+        // 「DNS 拦截统计：DNS 拦截统计：拦截=...」，属于 v1.5.4 的显示瑕疵。
+        runCatching { DiagLog.logNow("split", NativeVpnCore.getDnsInterceptStatsSafe()) }
         runCatching {
             NativeVpnCore.setDnsInterceptConfig(
                 cnServers = emptyList(),
@@ -1606,6 +1613,29 @@ class VegshVpnService : VpnService() {
         }
     }
 
+    /**
+     * 把内核侧累积的 DNS 明细刷进诊断文件（v1.5.5）。
+     *
+     * v1.5.4 的教训：明细日志本来是靠 Go 回调推上来的，但那个回调从来没人注入，
+     * 于是 HandleDnsQuery 里每条「域名 → 分组 → 返回 IP」都被静默丢弃，
+     * 诊断文件只剩汇总数字，没法判断「是解析失败」还是「解析成功但拿到假 IP」。
+     * 现在内核把明细堆进环形缓冲，这里定时拉走落盘。
+     *
+     * 用 logNow（立即写盘）而不是 log（异步批量）：
+     * 崩溃/被杀时未落盘的日志会丢，而 DNS 明细正是排障时最需要的那部分。
+     */
+    private fun drainDnsDetailLogs() {
+        if (!dnsInterceptEnabled) return
+        val detail = runCatching { NativeVpnCore.takeDnsLogsSafe() }.getOrDefault("")
+        if (detail.isBlank()) return
+        for (line in detail.lineSequence()) {
+            val s = line.trim()
+            if (s.isNotEmpty()) {
+                runCatching { DiagLog.logNow("dns", s) }
+            }
+        }
+    }
+
     private fun startStatsPolling(epoch: Long) {
         statsJob?.cancel()
         statsJob = serviceScope.launch {
@@ -1628,6 +1658,9 @@ class VegshVpnService : VpnService() {
                     bgTick = 0
                 }
                 if (!isCurrentEpoch(epoch)) break
+                // 每次轮询都先拉一次 DNS 明细：与 stats 同一节奏（前台 1s / 后台 10s），
+                // 不额外增加唤醒次数，也不依赖任何跨线程回调。
+                drainDnsDetailLogs()
                 val st = NativeVpnCore.getStatsParsed()
                 if (!st.running) {
                     if (isCurrentEpoch(epoch)) {
