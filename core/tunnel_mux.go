@@ -97,14 +97,8 @@ type TunnelMux struct {
 	tnet     *netstack.Net
 	resolver *net.Resolver
 
-	flows      sync.Map // muxFlowKey -> int64 (last active Unix sec)
-	downlinkCh chan []byte
-	// dnsReplyCh 承载被拦截并构造好的 DNS 应答包。
-	//
-	// 不能直接写 netTun（那是内部 netstack），也不能直接写 real（会被
-	// TryDeliverDownlink 误判成内部流）。这里交给 WrapTunWithMux 里
-	// 的写回 goroutine，从 uplinkCh 的同侧注入，走 wireguard-go 的正常下行路径。
-	dnsReplyCh  chan []byte
+	flows       sync.Map // muxFlowKey -> int64 (last active Unix sec)
+	downlinkCh  chan []byte
 	closed      atomic.Bool
 	closeOnce   sync.Once
 	closeSignal chan struct{}
@@ -143,7 +137,6 @@ func NewTunnelMux(ipv4Str, ipv6Str string, mtu int) (*TunnelMux, error) {
 		tnet:        tnet,
 		resolver:    makeNetstackDNSResolver(tnet),
 		downlinkCh:  make(chan []byte, 256),
-		dnsReplyCh:  make(chan []byte, 256),
 		closeSignal: make(chan struct{}),
 	}
 
@@ -325,35 +318,6 @@ func WrapTunWithMux(real tun.Device, mux *TunnelMux) tun.Device {
 				}
 				pkt := make([]byte, sz)
 				copy(pkt, bufs[i][hdrOffset:hdrOffset+sz])
-
-				// DNS 拦截：在 tun 的上行咽喉截获「UDP 目的端口 53」的包，
-				// 就地解析后把应答塞回下行队列，不再让它进隧道。
-				//
-				// 放在这里而不是 muxTunDevice.Read 的原因：
-				// Read 被 wireguard-go 直接消费，若在其中做同步网络 IO（解析 DNS 可能要
-				// 上百毫秒），会把整条隧道的收发全部阻塞。这里在独立 goroutine 里处理。
-				if dnsEnabled() {
-					if off, ok := isDnsQueryPacket(pkt); ok {
-						dnsIntercepted.Add(1)
-						go func(q []byte, o int) {
-							resp := HandleDnsQuery(mux, q, o)
-							if resp == nil {
-								// 不接管就原样放行，避免把包吞掉
-								select {
-								case d.uplinkCh <- q:
-								case <-d.closedCh:
-								}
-								return
-							}
-							select {
-							case mux.dnsReplyCh <- resp:
-							case <-d.closedCh:
-							}
-						}(pkt, off)
-						continue
-					}
-				}
-
 				select {
 				case d.uplinkCh <- pkt:
 				case <-d.closedCh:
@@ -383,27 +347,6 @@ func WrapTunWithMux(real tun.Device, mux *TunnelMux) tun.Device {
 			case d.uplinkCh <- pkt:
 			case <-d.closedCh:
 				return
-			}
-		}
-	}()
-
-	// Writer: DNS 应答 -> 真 tun（下行方向）
-	//
-	// 必须走 real.Write 而不是 uplinkCh：应答是发往设备的包，
-	// 方向与上行相反，混进 uplinkCh 会被当成待发送数据再送进隧道。
-	// 也不能走 mux.downlinkCh，那是内部 netstack 的注入通道。
-	go func() {
-		for {
-			select {
-			case <-d.closedCh:
-				return
-			case <-mux.closeSignal:
-				return
-			case pkt := <-mux.dnsReplyCh:
-				if len(pkt) == 0 {
-					continue
-				}
-				_, _ = real.Write([][]byte{pkt}, 0)
 			}
 		}
 	}()

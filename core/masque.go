@@ -980,31 +980,6 @@ func (e *VpnEngine) StartMasque(tunFd int, cfg MasqueConfig) (string, error) {
 			if n <= 0 {
 				continue
 			}
-
-			// DNS 拦截：与 WrapTunWithMux 同一套逻辑，但 MASQUE 直接读 tunFile，
-			// 不经过 muxTunDevice，因此必须在这里单独挂一次。
-			if dnsEnabled() {
-				if off, isDns := isDnsQueryPacket(buf[:n]); isDns {
-					dnsIntercepted.Add(1)
-					pktCopy := make([]byte, n)
-					copy(pktCopy, buf[:n])
-					go func(q []byte, o int) {
-						resp := HandleDnsQuery(mux, q, o)
-						if resp == nil {
-							// 不接管就原样送出
-							if _, werr := sess.ipConn.WritePacket(q); werr == nil {
-								e.txBytes.Add(int64(len(q)))
-							}
-							return
-						}
-						if _, werr := tunFile.Write(resp); werr == nil {
-							e.rxBytes.Add(int64(len(resp)))
-						}
-					}(pktCopy, off)
-					continue
-				}
-			}
-
 			icmp, werr := sess.ipConn.WritePacket(buf[:n])
 			if werr != nil {
 				if errors.Is(werr, net.ErrClosed) || rootCtx.Err() != nil {

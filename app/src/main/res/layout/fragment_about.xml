@@ -63,44 +63,6 @@
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="10dp"
                     android:layout_weight="1"
-                    android:text="智能分流优先用国内 DNS"
-                    android:textColor="?attr/c_text_primary"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/swSmartSplitCnDnsFirst"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" />
-            </LinearLayout>
-
-            <TextView
-                android:id="@+id/tvSmartSplitDnsDesc"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingBottom="2dp"
-                android:text="开启：国内域名就近解析，走本机出口，国内站点快；国外域名回落到国外 DNS，走节点取真实地址。关闭：全部优先国外 DNS，防污染更彻底，但国内站点会绕节点变慢。"
-                android:textColor="?attr/c_text_muted"
-                android:textSize="11.5sp" />
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:layout_marginVertical="4dp"
-                android:background="?attr/c_stroke_subtle" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingVertical="2dp">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="10dp"
-                    android:layout_weight="1"
                     android:text="共享代理到局域网 (HTTP / SOCKS5)"
                     android:textColor="?attr/c_text_primary"
                     android:textSize="14sp"
@@ -357,25 +319,6 @@
                 android:textColor="?attr/c_text_secondary"
                 android:textSize="11.5sp"
                 android:visibility="gone" />
-            <!-- 诊断导出：分流不生效时用它把运行状态写到 Download，便于定位 -->
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnExportDiag"
-                style="@style/Widget.Material3.Button.TonalButton"
-                android:layout_width="match_parent"
-                android:layout_height="38dp"
-                android:layout_marginTop="10dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:text="导出诊断日志"
-                android:textSize="12sp" />
-            <TextView
-                android:id="@+id/tvDiagHint"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="导出到 Download/vegsh-dns-diag.txt，包含 DNS 分流与绑定隧道的实际状态"
-                android:textColor="?attr/c_text_secondary"
-                android:textSize="11sp" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 

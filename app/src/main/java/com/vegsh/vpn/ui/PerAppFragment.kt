@@ -106,16 +106,10 @@ class PerAppFragment : Fragment() {
         val isSmart = mode == PerAppMode.SMART_SPLIT
         binding.tvSmartSplitHint.visibility = if (isSmart) View.VISIBLE else View.GONE
         if (isSmart) {
-            val dnsNote = if (store.isSmartSplitCnDnsFirst()) {
-                "DNS 国内优先"
-            } else {
-                "DNS 国外优先"
-            }
             binding.tvSmartSplitHint.text =
-                "智能分流已启用（排除 ${SmartSplitRoutes.CN_V4_COUNT} 条国内 IPv4 + " +
-                    "${SmartSplitRoutes.CN_V6_COUNT} 条国内 IPv6 网段 · $dnsNote）· " +
-                    "全部流量先进 VPN 隧道，再把这些国内网段摘出来走本机真实出口；" +
-                    "IPv4 与 IPv6 都参与分流，下方勾选列表在此模式下不生效，所有应用统一按此规则分流"
+                "智能分流已启用（共 ${SmartSplitRoutes.count()} 条国外路由）· " +
+                    "国内 IP 与局域网直连走本机真实出口，只有国外 IP 进入 VPN 隧道；" +
+                    "下方勾选列表在此模式下不生效，所有应用统一按此规则分流"
         }
     }
 

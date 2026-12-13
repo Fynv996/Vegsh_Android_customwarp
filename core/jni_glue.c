@@ -31,9 +31,6 @@ extern char* VegshStartMasque(int tunFd, char* cfg);
 extern char* VegshStartLanProxy(int port);
 extern void VegshStopLanProxy(void);
 extern char* VegshPingActiveGoogle204(int timeoutMs);
-extern char* VegshSetDnsIntercept(char* cnServersCsv, char* foreignServersCsv, char* cnSuffixesCsv, char* exitIP);
-extern char* VegshGetDnsInterceptStats(void);
-extern char* VegshTakeDnsLogs(void);
 
 static jstring cstr_to_jstring_and_free(JNIEnv* env, char* s) {
     if (s == NULL) {
@@ -261,38 +258,5 @@ JNIEXPORT jstring JNICALL
 Java_com_vegsh_vpn_core_NativeVpnCore_pingActiveGoogle204(JNIEnv* env, jobject thiz, jint timeoutMs) {
     (void)thiz;
     return cstr_to_jstring_and_free(env, VegshPingActiveGoogle204((int)timeoutMs));
-}
-
-JNIEXPORT jstring JNICALL
-Java_com_vegsh_vpn_core_NativeVpnCore_setDnsIntercept(JNIEnv* env, jobject thiz,
-                                                     jstring cnServersCsv,
-                                                     jstring foreignServersCsv,
-                                                     jstring cnSuffixesCsv,
-                                                     jstring exitIP) {
-    (void)thiz;
-    const char* cn = (*env)->GetStringUTFChars(env, cnServersCsv, NULL);
-    const char* fr = (*env)->GetStringUTFChars(env, foreignServersCsv, NULL);
-    const char* sf = (*env)->GetStringUTFChars(env, cnSuffixesCsv, NULL);
-    const char* ex = (*env)->GetStringUTFChars(env, exitIP, NULL);
-    char* res = VegshSetDnsIntercept((char*)cn, (char*)fr, (char*)sf, (char*)ex);
-    (*env)->ReleaseStringUTFChars(env, cnServersCsv, cn);
-    (*env)->ReleaseStringUTFChars(env, foreignServersCsv, fr);
-    (*env)->ReleaseStringUTFChars(env, cnSuffixesCsv, sf);
-    (*env)->ReleaseStringUTFChars(env, exitIP, ex);
-    return cstr_to_jstring_and_free(env, res);
-}
-
-JNIEXPORT jstring JNICALL
-Java_com_vegsh_vpn_core_NativeVpnCore_getDnsInterceptStats(JNIEnv* env, jobject thiz) {
-    (void)thiz;
-    return cstr_to_jstring_and_free(env, VegshGetDnsInterceptStats());
-}
-
-// v1.5.5 新增：Kotlin 侧定时拉取内核累积的 DNS 明细。
-// 无内容时 Go 侧返回空串，这里直接转成空 jstring，调用方按空串跳过即可。
-JNIEXPORT jstring JNICALL
-Java_com_vegsh_vpn_core_NativeVpnCore_takeDnsLogs(JNIEnv* env, jobject thiz) {
-    (void)thiz;
-    return cstr_to_jstring_and_free(env, VegshTakeDnsLogs());
 }
 

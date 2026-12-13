@@ -47,8 +47,6 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         prefsStore = PrefsStore(this)
-        // 诊断日志尽早拿到 Context：用户可能还没连 VPN 就想导出，那时 Service 还没起。
-        com.vegsh.vpn.vpn.DiagLog.init(this)
         requestNotificationPermissionIfNeeded()
 
         if (savedInstanceState == null) {

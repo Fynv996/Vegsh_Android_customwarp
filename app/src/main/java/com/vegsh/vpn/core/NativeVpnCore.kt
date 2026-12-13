@@ -74,14 +74,6 @@ object NativeVpnCore {
     external fun startLanProxy(port: Int): String
     external fun stopLanProxy()
     external fun pingActiveGoogle204(timeoutMs: Int): String
-    external fun setDnsIntercept(
-        cnServersCsv: String,
-        foreignServersCsv: String,
-        cnSuffixesCsv: String,
-        exitIP: String
-    ): String
-    external fun getDnsInterceptStats(): String
-    external fun takeDnsLogs(): String
 
     data class KeyPairResult(
         val privateKey: String = "",
@@ -351,74 +343,6 @@ object NativeVpnCore {
                 ?: ActivePingResponse(ok = false, rttMs = -1L, error = "内核返回空响应")
         } catch (t: Throwable) {
             ActivePingResponse(ok = false, rttMs = -1L, error = t.message ?: "检测异常")
-        }
-    }
-
-    /**
-     * 启用 tun 内 DNS 拦截（内核侧真分流）。
-     *
-     * 与上一版（DnsSplitProxy 抢 53 端口）的根本区别：不再绑定任何端口。
-     * 内核在 tun 上行咽喉（WrapTunWithMux / masque / OpenVPN）就地截获
-     * 「UDP 目的端口 53」的包，按域名决定用国内 DNS 直连解析还是经隧道解析，
-     * 然后把应答包写回 tun。系统只需要被下发一个虚拟 DNS 地址即可。
-     *
-     * @param cnServers 国内 DNS 上游（直连，不经隧道）
-     * @param foreignServers 国外 DNS 上游（经隧道解析，避免污染）
-     * @param cnSuffixes 国内域名后缀表，命中则走国内 DNS
-     * @param exitIP 直连出口源地址，仅诊断用途
-     * @return 成功时返回空串；失败返回错误描述
-     */
-    fun setDnsInterceptConfig(
-        cnServers: List<String>,
-        foreignServers: List<String>,
-        cnSuffixes: Collection<String>,
-        exitIP: String = ""
-    ): Result<Unit> {
-        if (!loaded) {
-            return Result.failure(IllegalStateException("内置 VPN 内核未加载"))
-        }
-        return try {
-            val res = setDnsIntercept(
-                cnServers.joinToString(","),
-                foreignServers.joinToString(","),
-                cnSuffixes.joinToString(","),
-                exitIP
-            )
-            if (res.isEmpty() || res.startsWith("OK")) Result.success(Unit)
-            else Result.failure(IllegalStateException(res.removePrefix("ERROR:")))
-        } catch (t: Throwable) {
-            Result.failure(t)
-        }
-    }
-
-    /** 读取内核 DNS 拦截统计（单行文本），用于诊断文件。 */
-    fun getDnsInterceptStatsSafe(): String {
-        if (!loaded) return "内核未加载"
-        return try {
-            getDnsInterceptStats()
-        } catch (t: Throwable) {
-            "读取失败：${t.message}"
-        }
-    }
-
-    /**
-     * 拉取内核累积的 DNS 明细日志（v1.5.5）。
-     *
-     * 语义与 [getDnsInterceptStatsSafe] 不同：**取走后内核缓冲会被清空**，
-     * 因此调用方负责把内容及时落盘，重复调用不会拿到重复内容。
-     *
-     * 为什么不用回调推：Go goroutine 回调 Java 需要 AttachCurrentThread，
-     * 一旦 JNI 状态不对就是整进程崩溃，在 VPN 服务里表现为「一开分流就闪退」。
-     * 走「Kotlin 线程主动拉」没有这个风险。
-     *
-     * @return 每条明细一行；无内容或内核未加载时返回空串。
-     */
-    fun takeDnsLogsSafe(): String {
-        if (!loaded) return ""
-        return try {
-            takeDnsLogs()
-        } catch (t: Throwable) {
-            ""
         }
     }
 }
