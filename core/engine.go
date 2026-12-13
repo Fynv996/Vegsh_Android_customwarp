@@ -999,6 +999,32 @@ func (e *VpnEngine) AttachTunToOpenVPN(tunFd int) error {
 			if (buf[0] >> 4) != 4 {
 				continue
 			}
+			// DNS 拦截：OpenVPN 不走 WrapTunWithMux，tun 上行只有这一处 Read，
+			// 因此在这里单独挂一次（与 MASQUE 同样的处理方式）。
+			// 国外解析走 mux.tnet 注入 netstack，由 StartPacketUplinkBridge 送进 OpenVPN 隧道。
+			if dnsEnabled() {
+				if off, isDns := isDnsQueryPacket(buf[:n]); isDns {
+					dnsIntercepted.Add(1)
+					pktCopy := make([]byte, n)
+					copy(pktCopy, buf[:n])
+					go func(q []byte, o int) {
+						resp := HandleDnsQuery(mux, q, o)
+						if resp == nil {
+							// 不接管就原样送进隧道
+							if written, werr := writeOvpn(q); werr == nil {
+								e.txBytes.Add(int64(written))
+							} else {
+								dnsLog("OpenVPN 上行转发 DNS 包失败：%v", werr)
+							}
+							return
+						}
+						if written, werr := tunFile.Write(resp); werr == nil {
+							e.rxBytes.Add(int64(written))
+						}
+					}(pktCopy, off)
+					continue
+				}
+			}
 			pkt := make([]byte, n)
 			copy(pkt, buf[:n])
 			written, err := writeOvpn(pkt)

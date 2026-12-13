@@ -18,6 +18,7 @@ import com.vegsh.vpn.data.AttachProtonRequest
 import com.vegsh.vpn.data.ChainConnectRequest
 import com.vegsh.vpn.data.ChainProtonRequest
 import com.vegsh.vpn.data.ChainVpnGateCandidate
+import com.vegsh.vpn.data.CnDomainSuffixes
 import com.vegsh.vpn.data.MasqueAccount
 import com.vegsh.vpn.data.MasqueNativeConfig
 import com.vegsh.vpn.data.MasqueProbeRequest
@@ -76,6 +77,15 @@ class VegshVpnService : VpnService() {
      */
     @Volatile
     private var dnsSplitProxy: DnsSplitProxy? = null
+
+    /**
+     * 内核 DNS 拦截是否已启用（v1.5.4）。
+     *
+     * 与 dnsSplitProxy 互斥：v1.5.4 起不再启动 53 端口代理，
+     * 全部走内核在 tun 咽喉处的拦截。保留 dnsSplitProxy 只为兼容旧调用点。
+     */
+    @Volatile
+    private var dnsInterceptEnabled: Boolean = false
 
     /**
      * 当前隧道对应的 VPN 网络。
@@ -1078,36 +1088,33 @@ class VegshVpnService : VpnService() {
         if (smartSplit) {
             addSmartSplitExcludedRoutes(builder)
         }
-        // 智能分流下 DNS 也参与分流：
+        // 智能分流下 DNS 也参与分流，但**不能靠多 DNS 列表**：
         //
         // v1.5.1 的做法是「下发一串 DNS，国内放前面靠系统顺序回退」，但它不成立：
         // 国内 DNS 对被污染的域名返回的不是超时，而是一个假 A 记录，系统看到有结果就不回退，
         // 于是假 IP 被判成「国外」进隧道 -> 连假服务器 -> 超时。
-        // 这就是 Google / YouTube / ChatGPT / X 等 14 个站点超时的原因。
         //
-        // v1.5.2 改为**按域名分流**：在进程内起一个 DNS 代理（DnsSplitProxy），
-        // 把 addDnsServer 指向 127.0.0.1，由它按域名把查询派给国内组 / 国外组。
-        // DNS 服务器地址本来就是 VpnService 自己下发的，所以这一步不需要内核配合。
+        // v1.5.2 试过「进程内起 DNS 代理 + addDnsServer(127.0.0.1)」，但这从设计上就不成立：
+        // addDnsServer 只能填 IP 不能填端口，代理必须绑 53，而普通应用没有
+        // CAP_NET_BIND_SERVICE，必然失败（v1.5.3 诊断日志已实证：只绑到 42740 就放弃）。
         //
-        // 代理启动成功（绑上 53）才启用；绑不上 53 就退回 v1.5.1 的多 DNS 列表，行为不变。
-        val smartSplitDns = if (smartSplit) startDnsSplitProxyIfPossible() else null
+        // v1.5.4 改为**内核侧拦截**（与 Clash / mihomo 同一路线）：
+        //   1. 这里下发一个虚拟 DNS 地址 198.18.0.1（RFC 2544 保留段，
+        //      已核对 SmartSplitRoutes 的 5499 条 CN v4 路由不含 198.18/15，
+        //      所以它不会被 excludeRoute 踢出隧道，查询必然进 tun）；
+        //   2. 内核在 tun 上行咽喉截获「UDP 目的端口 53」的包，
+        //      按域名决定走国内 DNS（直连）还是国外 DNS（经隧道），再把应答写回 tun。
+        // 全程不需要绑定任何端口，也不需要特权。
         val effectiveDns = when {
-            // 代理优先；后面跟的 1.1.1.1 / 8.8.8.8 是**兜底**，不是分流。
-            // 为什么必须留兜底：一旦代理自身出问题（无应答 / 绑隧道失败），
-            // 只下发 127.0.0.1 会让整台设备 DNS 全挂，那比 v1.5.1 还差。
-            // 兜底这两台走的是客户端应用的 socket，在智能分流下会进隧道，
-            // 因此拿到的是干净结果，不会像国内 DNS 那样返回污染地址。
-            smartSplitDns != null -> listOf("127.0.0.1") + SMART_SPLIT_FOREIGN_DNS
+            smartSplit -> listOf(DNS_INTERCEPT_VIRTUAL_ADDR) + SMART_SPLIT_FOREIGN_DNS
             perAppMode == PerAppMode.SMART_SPLIT -> smartSplitDnsServers(dnsServers)
             else -> dnsServers
         }
-        if (smartSplitDns != null) {
+        if (smartSplit) {
             DiagLog.logNow(
                 "dnsfinal",
-                "下发 DNS=$effectiveDns（代理端口 ${smartSplitDns.localPort}，期望 53）"
+                "已启用内核 DNS 拦截，下发虚拟 DNS=$DNS_INTERCEPT_VIRTUAL_ADDR（兜底 $SMART_SPLIT_FOREIGN_DNS）"
             )
-        } else if (smartSplit) {
-            DiagLog.logNow("dnsfinal", "未启用代理，下发 DNS=$effectiveDns")
         }
         for (dns in effectiveDns) {
             try {
@@ -1162,14 +1169,14 @@ class VegshVpnService : VpnService() {
     }
 
     /**
-     * 退回方案：智能分流下发的多 DNS 列表（仅在 DNS 分流代理无法启用时使用）。
+     * 退回方案：智能分流下发的多 DNS 列表（仅在未走内核拦截的旧路径使用）。
      *
      * 顺序仍然把国内 DNS 放前面，因为这一路只负责国内域名就近解析；
      * 但必须说清它**不能**解决污染：国内 DNS 对被污染的域名返回假 A 记录而不是失败，
      * 系统看到有结果就不会回退，所以国外域名照样会拿到假 IP。
-     * 真正的解法是按域名分流，见 DnsSplitProxy。
+     * 真正的解法是内核按域名拦截，见 enableDnsIntercept。
      */
-private fun smartSplitDnsServers(base: List<String>): List<String> {
+    private fun smartSplitDnsServers(base: List<String>): List<String> {
         val merged = LinkedHashSet<String>()
         val cnFirst = store.isSmartSplitCnDnsFirst()
         if (cnFirst) {
@@ -1188,47 +1195,63 @@ private fun smartSplitDnsServers(base: List<String>): List<String> {
 
     private fun smartSplitDnsForeign(): String = SMART_SPLIT_FOREIGN_DNS.joinToString(",")
 
-
     /**
-     * 启动 DNS 按域名分流代理；已启动则复用。
+     * 启用内核侧 DNS 按域名分流（v1.5.4）。
      *
-     * 返回非 null 表示可用：此时 addDnsServer 会指向 127.0.0.1，由代理接管全部分流。
-     * 返回 null 表示不可用（非智能分流 / 绑不上 53），调用方退回多 DNS 列表。
+     * 与 v1.5.2 的 DnsSplitProxy 根本不同：**不绑定任何端口**。
+     * 内核在 tun 上行咽喉截获「UDP 目的端口 53」的包，按域名后缀决定：
+     *   - 命中国内后缀 -> 用国内上游直连解析（就近，拿到国内 CDN 地址）
+     *   - 未命中       -> 用国外上游经隧道解析（干净，不会拿到污染地址）
+     * 解析完成后内核把应答包写回 tun，应用侧看到的是一次正常的 DNS 响应。
+     *
+     * 必须在内核已挂上 tun 之后调用（即 attach/start 成功之后），
+     * 否则 mux 尚未建立，国外上游无法经隧道发出。
      */
-    private fun startDnsSplitProxyIfPossible(): DnsSplitProxy? {
-        dnsSplitProxy?.let { if (it.localPort > 0) return it }
-        // 国外查询靠 socket 级 bindSocket 进隧道，不做任何路由 / LAN 代理层面的改动。
-        refreshActiveVpnNetwork()
-        DiagLog.logNow(
-            "split",
-            "尝试启动 DNS 分流代理；当前 TRANSPORT_VPN=${activeVpnNetwork ?: "无（establish 尚未完成属正常）"}"
+    private fun enableDnsIntercept() {
+        if (!NativeVpnCore.loaded) {
+            DiagLog.logNow("split", "内核未加载，无法启用 DNS 拦截")
+            return
+        }
+        val suffixes = CnDomainSuffixes.all()
+        val res = NativeVpnCore.setDnsInterceptConfig(
+            cnServers = SMART_SPLIT_CN_DNS,
+            foreignServers = SMART_SPLIT_FOREIGN_DNS,
+            cnSuffixes = suffixes.toList(),
+            exitIP = ""
         )
-        return try {
-            val proxy = DnsSplitProxy(
-                cnServers = SMART_SPLIT_CN_DNS,
-                foreignServers = SMART_SPLIT_FOREIGN_DNS,
-                vpnSocketBinder = { socket -> bindSocketToVpn(socket) }
-            )
-            val port = proxy.start(DnsSplitProxy.DNS_PORT)
-            if (port != DnsSplitProxy.DNS_PORT) {
-                // 绑不上 53 就没法当 DNS 服务器（addDnsServer 不带端口），放弃启用
-                proxy.stop()
-                dnsSplitProxy = null
-                DiagLog.logNow("split", "只能绑到 $port 而非 53，放弃启用，退回多 DNS 列表")
-                null
-            } else {
-                dnsSplitProxy = proxy
-                DiagLog.logNow("split", "已启用 127.0.0.1:53")
-                proxy
+        res.fold(
+            onSuccess = {
+                DiagLog.logNow(
+                    "split",
+                    "已启用内核 DNS 拦截：虚拟DNS=$DNS_INTERCEPT_VIRTUAL_ADDR 国内上游=$SMART_SPLIT_CN_DNS 国外上游=$SMART_SPLIT_FOREIGN_DNS 国内后缀=${suffixes.size} 条"
+                )
+                dnsInterceptEnabled = true
+            },
+            onFailure = { t ->
+                DiagLog.logNow("split", "启用内核 DNS 拦截失败：${t.javaClass.simpleName} ${t.message}")
+                dnsInterceptEnabled = false
             }
-        } catch (t: Throwable) {
-            DiagLog.logNow("split", "启动失败：${t.javaClass.simpleName} ${t.message}")
-            null
+        )
+    }
+
+    /** 关闭内核 DNS 拦截（断开 / 切网 / 失败路径调用），并记录一次统计。 */
+    private fun stopDnsIntercept() {
+        if (!dnsInterceptEnabled) return
+        dnsInterceptEnabled = false
+        runCatching { DiagLog.logNow("split", "DNS 拦截统计：${NativeVpnCore.getDnsInterceptStatsSafe()}") }
+        runCatching {
+            NativeVpnCore.setDnsInterceptConfig(
+                cnServers = emptyList(),
+                foreignServers = emptyList(),
+                cnSuffixes = emptyList(),
+                exitIP = ""
+            )
         }
     }
 
-    /** 停掉 DNS 分流代理。切网 / 断开 / 失败路径都要调用，避免残留占着 53。 */
+    /** 兼容旧调用点：v1.5.4 起 53 端口代理已废弃，统一走内核拦截。 */
     private fun stopDnsSplitProxy() {
+        stopDnsIntercept()
         val p = dnsSplitProxy ?: return
         dnsSplitProxy = null
         runCatching { Log.i(TAG, p.statsLine()) }
@@ -1456,6 +1479,11 @@ private fun smartSplitDnsServers(base: List<String>): List<String> {
         if (!isCurrentEpoch(epoch)) return
         cancelHealthAlertNotification()
         activeWarpEndpointForAlert = warpEndpoint
+        // 内核已经挂上 tun，此时启用 DNS 拦截才有意义（国外上游要经 mux 隧道发出去）。
+        // 只在智能分流模式下启用；其它模式沿用各自原有的 DNS 下发，行为不变。
+        if (store.getPerAppMode() == PerAppMode.SMART_SPLIT) {
+            enableDnsIntercept()
+        }
         val now = System.currentTimeMillis()
         VpnRuntimeState.update {
             VpnRuntimeSnapshot(
@@ -1822,14 +1850,25 @@ private fun smartSplitDnsServers(base: List<String>): List<String> {
         private const val ALERT_NOTIF_ID = 1002
 
         /**
-         * 智能分流 DNS 代理的上游组。
+         * 智能分流 DNS 拦截的上游组（v1.5.4）。
          *
          * 国内组：被 excludeRoute 排除，查询直连本机网络，就近解析拿到国内 CDN 地址。
-         * 国外组：经内核 LAN 代理进隧道查询，拿到未被污染的真实地址。
-         * 这两组是 DnsSplitProxy 的全部上游来源，顺序即并发时的尝试顺序。
+         * 国外组：经内核隧道解析，拿到未被污染的真实地址。
+         * 这两组是内核 DNS 拦截（v1.5.4）的全部上游来源，顺序即尝试顺序。
          */
         private val SMART_SPLIT_CN_DNS = listOf("223.5.5.5", "119.29.29.29", "114.114.114.114")
         private val SMART_SPLIT_FOREIGN_DNS = listOf("1.1.1.1", "8.8.8.8")
+
+        /**
+         * 下发给系统的虚拟 DNS 地址（v1.5.4）。
+         *
+         * 必须是「不会被 excludeRoute 踢出隧道」的地址，否则查询不会进 tun，
+         * 内核也就拦不到。这里用 RFC 2544 保留段，并已核对 SmartSplitRoutes
+         * 的 5499 条 CN v4 路由不含 198.18.0.0/15，因此它一定留在隧道里。
+         * 该地址本身不需要真实存在——内核会在 tun 门口把查询截下来自己应答。
+         */
+        private const val DNS_INTERCEPT_VIRTUAL_ADDR = "198.18.0.1"
+
         private const val TAG = "VegshVpnService"
     }
 }
